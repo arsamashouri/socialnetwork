@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>depth4 — Obsidian Vault</title>
+<style>
+  :root {
+    --bg-primary: #1e1e1e;
+    --bg-secondary: #161618;
+    --bg-elevated: #262629;
+    --bg-hover: #2f2f34;
+    --border: #333338;
+    --text-normal: #dcddde;
+    --text-muted: #8e9297;
+    --text-faint: #62666c;
+    --accent: #7f6df2;
+    --accent-hover: #9384f7;
+    --accent-soft: rgba(127, 109, 242, 0.16);
+    --link-color: #a496ff;
+    --node-default: #8e9297;
+    --node-hub: #7f6df2;
+    --node-charlie: #e06c75;
+    --node-active: #c5baff;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg-primary);
+    color: var(--text-normal);
+    font-family: var(--font-sans);
+    overflow: hidden;
+    user-select: none;
+  }
+  .app {
+    display: grid;
+    grid-template-rows: 38px 1fr;
+    grid-template-columns: 260px 1fr 340px;
+    width: 100vw;
+    height: 100vh;
+  }
+  /* Titlebar */
+  .titlebar {
+    grid-column: 1 / -1;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    font-size: 12.5px;
+    gap: 12px;
+  }
+  .vault-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--text-normal);
+  }
+  .vault-icon {
+    width: 16px; height: 16px;
+    background: linear-gradient(135deg, #7f6df2, #b07cff);
+    clip-path: polygon(50% 0%, 95% 25%, 85% 92%, 45% 100%, 8% 72%, 15% 25%);
+  }
+  .stats-bar {
+    display: flex;
+    gap: 14px;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-family: var(--font-mono);
+  }
+  .stats-bar span strong { color: var(--text-normal); font-weight: 600; }
+  .toolbar-actions {
+    display: flex;
+    gap: 6px;
+  }
+  button.btn {
+    background: var(--bg-elevated);
+    color: var(--text-normal);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button.btn:hover { background: var(--bg-hover); border-color: #4a4a52; }
+  button.btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
+
+  /* Left Sidebar: File Explorer */
+  .sidebar {
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-header {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .search-input {
+    width: 100%;
+    background: var(--bg-primary);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px 9px;
+    color: var(--text-normal);
+    font-size: 12px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .folder-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .file-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 6px;
+  }
+  .file-item {
+    padding: 5px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .file-item:hover { background: var(--bg-hover); color: var(--text-normal); }
+  .file-item.active { background: var(--accent-soft); color: var(--accent-hover); font-weight: 500; }
+  .file-item.charlie { color: #f08d95; }
+  .file-deg {
+    font-size: 10px;
+    font-family: var(--font-mono);
+    color: var(--text-faint);
+    flex-shrink: 0;
+  }
+
+  /* Center: Obsidian Graph View */
+  .graph-pane {
+    position: relative;
+    background: #1a1a1d;
+    overflow: hidden;
+  }
+  #graphCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  #graphCanvas:active { cursor: grabbing; }
+  .graph-controls {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: rgba(22, 22, 24, 0.88);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 11.5px;
+    width: 225px;
+  }
+  .graph-controls label {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .graph-controls input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .legend {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    background: rgba(22, 22, 24, 0.88);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    display: flex;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .legend-dot {
+    display: inline-block;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+  .tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(18, 18, 21, 0.95);
+    border: 1px solid var(--accent);
+    color: var(--text-normal);
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-family: var(--font-mono);
+    display: none;
+    z-index: 20;
+  }
+
+  /* Right Sidebar: Markdown Note Inspector */
+  .inspector {
+    background: var(--bg-secondary);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .inspector-header {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .inspector-title {
+    font-size: 14px;
+    font-weight: 600;
+    font-family: var(--font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .inspector-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .md-h1 {
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+    color: #fff;
+  }
+  .md-h2 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin: 14px 0 8px;
+  }
+  .link-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .wikilink {
+    background: var(--bg-elevated);
+    color: var(--link-color);
+    border: 1px solid rgba(164, 150, 255, 0.25);
+    border-radius: 4px;
+    padding: 2px 7px;
+    font-size: 11.5px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  .wikilink:hover { background: var(--accent-soft); border-color: var(--accent); }
+  .empty-note { color: var(--text-faint); font-style: italic; font-size: 12px; }
+  .notice-box {
+    margin-top: 16px;
+    padding: 10px;
+    border-radius: 6px;
+    background: rgba(224, 108, 117, 0.12);
+    border: 1px solid rgba(224, 108, 117, 0.35);
+    color: #f4a4aa;
+    font-size: 11.5px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="vault-badge">
+      <div class="vault-icon"></div>
+      <span>depth4 — Obsidian Graph Vault</span>
+    </div>
+    <div class="stats-bar">
+      <span>Notes: <strong id="statNodes">0</strong></span>
+      <span>Edges: <strong id="statEdges">0</strong></span>
+      <span>Charlie Refs Removed: <strong id="statRemoved">944</strong></span>
+    </div>
+    <div class="toolbar-actions">
+      <button class="btn active" id="btnSim">Pause Sim</button>
+      <button class="btn" id="btnReset">Reset View</button>
+      <button class="btn" id="btnCharlie">Focus charli3w0f6</button>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <input type="text" class="search-input" id="searchInput" placeholder="Filter 1,370 notes...">
+      <div class="folder-label">
+        <span>depth4/</span>
+        <span id="fileCountLabel">0</span>
+      </div>
+    </div>
+    <div class="file-list" id="fileList"></div>
+  </aside>
+
+  <main class="graph-pane">
+    <canvas id="graphCanvas"></canvas>
+    <div class="graph-controls">
+      <label><span>Repulsion</span><span id="repVal">-35</span></label>
+      <input type="range" id="repSlider" min="5" max="120" value="35">
+      <label><span>Link Distance</span><span id="distVal">48</span></label>
+      <input type="range" id="distSlider" min="15" max="140" value="48">
+      <label><span>Show Labels Threshold</span><span id="lblVal">Zoom 1.4x+</span></label>
+      <input type="range" id="lblSlider" min="0" max="30" value="14">
+    </div>
+    <div class="legend">
+      <span><i class="legend-dot" style="background:#e06c75"></i>charli3w0f6 (5 links)</span>
+      <span><i class="legend-dot" style="background:#7f6df2"></i>High-degree hub</span>
+      <span><i class="legend-dot" style="background:#8e9297"></i>Note</span>
+    </div>
+    <div class="tooltip" id="tooltip"></div>
+  </main>
+
+  <aside class="inspector">
+    <div class="inspector-header">
+      <div class="inspector-title" id="inspectorTitle">charli3w0f6.md</div>
+      <button class="btn" id="btnNeighbors">Highlight Links</button>
+    </div>
+    <div class="inspector-body" id="inspectorBody"></div>
+  </aside>
+</div>
+
+<script>
+const DATA = {"nodes":["085bf51ppfiiyojslb0ua9gd690bsp","0Jayfeather_medicine_Cat0","0ei7b8smwfiidun9p3n3jpuqcy4p1r","0pp0rtunityy","1154celi","123kelson2006","13MadMat09","16611748709S","19ButYouAct25Now","1seetheworstineverything","2032cwinkler","21stcenturyidiot86","268mag78","30holmesb","30kluna1005","30milleysimmons","3ll10tL0v3sH1sTw0T1m3","3nternal","404frognotfound","4281662g","4498s","57over67","5pinkies","80316ada","8SugarCookie8","ALBINO_RATX3","ANNNIESTEEEN","ARiverCreature","Aaaahhhhhhhhh0986","Aaahhhhhhhhhhhhhhhhhhy","Adotham2222","Akanami_Komi","Akira_On_Pawz","AlexandraDaddario343","AliceCullenNumber1Yume","Amnauthedragonpuppeteer","Angel35368","Angel57397","Angie143bvvaakgsd","Apollos_child_42","Archangelrrr","Ariahluvskny123","Arson_Leftovers","ArtFul_Alex","ArtTwinnn","Ash_tonn","Ayudaramanon","AzziluvsCaine333","BABYMONSTEROT7FOREVERf4f","BLIGHT_XDmegumiiiii","BQCornNutz","BackseatMoon","Benardayimbtw","Berketasdelen","Best_Jennielover","Biagabilorrany","Bigchungus_REEEE","Britneyyz_","Brohemian_rhapsody4","BugCreatesLovelyArt","BuggishFox270","C18J8P3_","CORSHOTBOYS","CaliTheCat3968","CanOfPesticides","Candylilyscott","Chanceplush14232","CharcoalChar","ChauAstro_Space416","Child_of_God03","Chillivelvet888","ChocoTheHavanaBrownCat44","Christy__Dawn","CoffeeKatFloof","Coffeeforbrackfast","CollieKoi","CosmicApplePie","Country_boy1111","Cozy_Mochii","CrazeTimesWithSparrow","CrimeEtChatiment","CryAboutIt7","Cryptid_k9","CupsMakingMusic","Cutuquinha_Izy","D0gday_Suns3t","DINOSN0RE","Danial148630","Daun__01","Designchu1","DianaMoonJisoo","DianaaBarton","Dilnurapinso009","Doesnothaveausername","DontBeAnOreo","Dreamydiares","DriveStyleShop","Dsouza_0021","Eclipze_Dragonz","Elowen_TheDeer","Emmaaaa8888","Emmahairpiece","Esinbahatoffical","Esinbahattoffical_l","Etoile_Brillante","Evernight_march7","EyekonicTribute","Eyekonic_Ariya","EzraDreamZ","F1SH_B0N3ZZ","FAE_FAE12347","FIZZAROLLI63","FannyfanfanCoinpinshiper","Fellisioooz_Dragonz","FemmeBrutalizer","Fera1shade","Finnst3rDaMist3r","Flaredragonz","ForestStarOfficial","FreemanTV001","Funerral","GAGATTI7","GJHM_isSlop","HAYTHAM_20_jjjj","HS_RWRBFAN","Half_Eyed_Jack","Harrythehousehunter","HayleeAnzaldo","Her23Aura","Heya_pint","Hhusjlcoffbdbhwbw","HiMyGuy999","Hilalyelekciofficall","Hzlrk","IWishMyLifeIsAPinterestBoard","I_Am_Amazed","I_am_eyekonic_by_mistake","IamMarried2W3P3nZ","Iamboiledpotatooooo","Ichangemynamesomuch","Iconic_real_fox","Ie4tapp1es","Iknowthispr3ttyscen3boy","Illit_4ever15","Im_a_cat_clown","Im_nerdyenough","Iquitforgetabtthisacc","Ireallydotcare","Ithqua000","ItsMarisollll_4","ItsTheRealIsla","ItsVivi42","Its_Hikari03","Itsnotsusu_","ItzCharmingCupcake","ItzDazukee423","Itza_me_Mario","Itzsswillow","IvanTill027","JANETFAN026","Jayden_TaCo","JemmaMeddleton","Jet_black_wings_Kaidou","Just_A_Girl_Havin_Fun","K0IF1SH0","K0KICHI0MAANDMIUIRUMA4LIFE","K1N4K0R4NTS","K1yosh1K1tsune","K4rone","KIN_K1N","Kaida_Drawz63","Katishly_","Kettlekneesurgery","KinkajouRainwing","KitchenFindsShop","KlupetheGloop","Kur0mi_Cutec0re","KurtsBeans1993","Laiba_34","LameBoytoy","Leeheeseungsfan","Lexiiiksks","LisaS1XX","LittleWolfArtStudio","Lolle86","LongGoneSarina","Louis_Dumbass","Luc4Balsa","Lucetta_Official","Luckyyayy09","Lynn092100","M00n_143luv","M4J3ST1C_G0DD3SS","M4drid4life","MADHANAKO","MILSAMILLION","MOONLIT_0912","MRAjjsjdkdkd","Mackenzie_Wilkinson","Maharaja07","MajorAnimeFan69","Marvy_15","Mary44_xdd","Mav3nMEOOOOOOOOW","Meng_papser","Mikeksks","Minasolakofficalll","MiraculousLadybug17","Miriam_103","Missionairsapps","Missperfect2026","MochiRose702","Moe_sakurass","Moka_luvs_mimi","Moo_Moo_eats","MostSaneHannibalfan","MuRdOcRoCkS71","Multifandom172","Mystic_Of_Tality_cz","NONSENS3OFNONSENSE","NUCL34RR0ACH","Naranciasbelovedandonlylover","Nijioto1747","Nikki_Hendren_Dark_Phoenix","Nikto00oten","Ninja_xP","No1UrMomJokeUser","NoahMcLaren67","Noah_cristal","Nothin_js_lost","Npc2763","ONYX_edits","OchreandSilk","Oklahomabread","Okliiiiiiioii","OliveOrchardOrchid","Olliemolly0_O","OuiOuiDeeDeeCrochet","OutroTearz","P3tri_ch0r","P4WZ0NM4RZ","PaintingPinecones9","Patrick00353","PersonXDDDDDD","PhenicFox","Pichiii_","Picrew_tc","PintOfFunny","PinterestPredicts","Poodahoon","Q_20151413","Queen_fan_7","Quinnolds13","REINA179","ROCKEATER64","ROOH_AIi","Rae_coulter","RandomTransMan_InSchool","RealRanboo","Rihix_text","RiverM0ss13","RiverTwT","Rosannethomas911","Rosee900","Rosies_nigar","RubyJennie013","RummantussFinds","SR_1313","SWAGcaterpillar","SaidrenSchwarz","SandpiperandNightingale","Saralahmad","Satanistasadico","Scorpiusa120Plaguebleeding","Seocho2783","SharkyyYTedits","Shelby_Vampire13","Shibalthemajor","Sigmarose6767","Simoncowell121","Simu_Ya","SkinnyBih05","Skzfan178","Smarty2801","Snickerdoodledraws","SoliderofLoveMJ","Sophyabeni2024","Sora_67","Squiggles_Wcue","Squishmallowwwww","St4rs_in_th3_Sky","StarStylePro","Star_likes_sleeping","Starthebean","StormyMoon_THERIAN","Strakidzlover","SubzeroTheIceWing","Sueda_ulucaoffical","Suedammkallppbeennnn","Sujoy00011","SunandMoonshowfangirl","Sunghoon309162","Sush1L0rd","SweetM1styy","TEGSFM15","THEMEDICINECATXD","THEStockingAnarchy","THISISWOLFF","TOON_UNIVERSE_FOR_LIFE","TalesOfRidor","Tanjiros_checkeredhaori","TeaWsh","Tengokufu","ThatKeira","ThatOneSillyWeirdo","ThatOneSillyWeirdo_ALT","TheBigBackAloof","TheCitrusFoxExtraACC","TheDogIsMad","TheDuckling_","TheFabricSeal","TheRunningFox","TheSunGod1313","The_Cofi","Thebestpersonintheworld125","Theonlyjexine","Tiamisus_tiaras","TileCloudPinterest","TomCruise1981_","Toowoomb4","Totallynot_Rose","Tr07bl3m4k3r","Tryguytheguy","Tulunadeconfi1","USA_Butters","Uni_rainbow123","UrFavv_Haruka","UsagiGolbrock","Uxutxu_17","ValueRantz","Vesper_Studi0s","VoiceOfHair","VoxsOnlyFavourite","Whats_Up_Buttercupp","WorriedDragons","XTHETICGIRLXOXO","XxEzzieJinx_xX","Yamil__XD","YashiroNene222","Yothinkenji","Youjustgotweezerdtehe","Younzgirl_siiii_tink","Yourbubbletea3445","Zage985","Zeynepoktay_offical","a_random_liquid_mineral","aafianur90","abbasmariam614","abbycramer21","abbygar01","abbylucy1508","abigails3807","aboaiceionela28","acaciapain1234","ace36485","addieslanks","addysonmaysnyder","adelinadarrouzes","adimoon9","aeroheartexe","afri98034","ahadzic0132","ahessj22","ahhahhshsgyzyezh666","ahmadabualaill","ahmetulutas17081982","ailanotalia","aimianart","ajdodge0097","ajoy2659","ak33ls","alessandracalix31","alexandavin","aleynaahmad14077","alhp27","alilouisbourzguistonyaward","alissavrbanovic0087","alixmiraculous","alliegt13","allseeingcheese","alwilss","alyaasuc","alynna474","amalicious_","amandareads13","amansingh6375055","amazon","amberwillowbrenner","ame4112015","amelia333heart","american_weddinq","amileapotgieter","ammonsaaralyn","amyrosefanartsonicexe","anafish0822","analua956","andreaarias1766","angelinamarkel","angtoni99","anitakhosravi7","anniescanlon641","anniezb24","anqili08","anrredita","antowssx","anzzee23","appbill_choose","apple_4356","arcticsillydinosaur","ardasoyydogan","ardasssfan","ariakochhar","arielen2009","aroraira2205","arriagadamalgue","ashwhoknows","ashzinha2015","astridboniforti","ateez67banana","attalchaima643","attyrhand","auniversefaraway","aura_master77","awtieeee_","ayanabloom40","ayoomazin","ayyitssophia","azhar9917000","b90158769","babyw1ther","bacciocconora","badooor14000","bagel_wagel","barbaralydiatt","basilleaf_cats","basom4204","bassling0","bayawazahranayamee","beangoop","beckkait","bejeweled_bestie13","bellahello2000","berenikabednarova","berraausllu_","berryneptunic","biancasfashun","biby69pin","big5turkiye_","bigdaddycakestx","billiesss","birdonthehilldesigns","blackistat2","bldramaobsessed","bleedingpoetry","bleumoon010","blogofavamp","bloodmoon501","bloomierose_officall","bloomingstarzz","bluessa_01","blythedanley","bobbittkenzie","bonvoniloveyouall764","borisdragon59","born_to_be_kny_lover","bouletmartnez","boyzwillbebugz14","brandierenee85","brayson1254","briannabanana2011","bridgetdoig0612","brokemyfingerss","brookes3811","brookstheman","brownskinbarbie27","brynneufeld","btskz_27","buffalogal88","buildingourrez","bunnisitap","bunnixy0152","bus1juan","buzzfeedfood","c26716988","cacapoopoopeepee123","callisto_miffy14","callme_raerae","camboncinnabon","camr1nrr","cards_is_elsewhere","carolinegracemorgan77","cartmanpartii","catxzii","ccafunee","ccenabellar","cerennayruk_","cetror","ch1h6","chakraborty6020","chanelmarie2","chantaladjami274","charli3w0f6","chemically_kikirimikiri","cherrythecutie25","chiartvenhubia","chip_no1WifiesFan","chirpytoybox","chloewright15","chonkykirby","chrissyspuppy","ciju0","cileklicikolata2","clachiquehairandbeauty","clare_paint","clementstrmiska","cmzachariason","cmzachariason28","cogicclaudia","colinizer1","contoureagles0c","coraliethoulouze","cottonoliver23","countrygurl1234567","cqtastrophicblues_","craigberryful","cringeycrunchycheetos","crissspider05","crockeranja","crothersk16","crybaby7k1","cullen1991bella","cureyted","cutieepiekirby071114","cvmartita777","czarinna0672","d00dlebug_08","d1yearnerr","dadoliphinqueen","daisy_ld4527","daliaabigailrdz","damien7231","danapavelova1","danaruthrogers","danilodalm","darcypopofficial","darinkatyrpak","darkwolf370523","daughterfromhell55","dbneufeld","dealhunterhub1","deathnote4life555","decorhomeidea","degerzeynep321","dekus_kacchans_gf","delaneyart13","depop","desirenothingtogeteverything","dhendricks1293","diana0342","diandraelita","diego31G","diybunker","djo1989","dollightfully","dominikbeliansky17","donrista","doranteshouston","dottieandjune14","dqrkparad1se","dr34mzz13","draqon_winx","drunktextmenow","dualipahls","dubblebubble55","dunja018","dunjadunjica123","duskisdead","dustyjohn3140","dylanjahrausetsy","dysontechnology","earlenepowell18","easy_global_recipes","eaterdotcom","edg0r_","edmunds0969","efeesann","elers28","elinisbored","elisstewart1805","ellaaaaaw","ellabellasophia11","elleskene","ellibesghetto","ellieinflipflopsinurmomsbed","elmueblerevista","elularyaa","elzsiie","emikns","emmachahal24","emmacrashout","encantofangirl2026","enchqntedqirl_","endless_draws","enhypenis7_ot7","estefani127712","ethanchirambo","eva_c832","evadixon046","evarose779","everlast_KS","evlinarthur","evlinlovessanrio","evvybaum4","eweatherford14","extinct10n","ezramx0","fagg0tswagger","fairuzfaidzirrohim","farahosman43","fawndolle_","fellmaya6","fitnessquotes0057","fjames0943","flsf5","foodista","foodnetwork","forever_youngsun","forevercirce","forkinthekitchen","fourleafisland","foxy861929","fragilangelito","fralachi4Evaaa","fralachieditz6","francisheather801","frenchlunaasf","freshnewday","freshwatrwof","freya4n","freyadiariesw6w","freyalarsson0107","freyasnumberonefan","frillyfishi","frnkoreoboi","fromh2hdesign","fueledbycarrot","fukupntrst","g00b3RX3","g1dcl","gaidruss1","galianlilianame","gaptoothedzy","gcchealthcarelicense","generalstores","georgescudaniela9","gerenamackenzie","getbogged","giadabilleci2013gmailcom","gimmesomeoven","girbirzir","girlsoinlove_13","gisoo1177","gjuan_alfredo","gkarydes42","glamgeek__makeover","glocke1296","gojosatoru071989","gold_pearl13","goldenhourjewlery","golfisj","gracehotchkiss","guerraborrelli","gusti151","hagakurehearts","haleyth1","haniboucenna2520","happinessgabrieljim","harshgola42","hazel556y","he4ven317","heartscqr","heatedrivalrywiki","heidevelde","hellobekah2014","hellosee25","helpsx3","hera_daswani","hercaprisunnn","heungmeimei","heybbg67","hgtv","hhhhope","hisangeI","hnyuqvn_2014","holaaa336","homeanddecorsg","homebeautiful","homedesignnow1","homeworthy_","honeyr1ver","honokapog","hoshnq","hoteposarah","hotsaucechangbinispoppingoff","housedecoranddesign","howmuchiloveu","hqwkeyes","hunterhouse327","huntlaurah873","hxsain","iIoveIongpenis","iLikeTV_AndFood","i_eat_vecna123","iamexistingonhyperfixations","ibecamSTAY0801","idamkat","idkk_8990","iitzallyy","iknowimthatgirlluh","ilginsuozpamuk","ilovelinkinpark2027","ilovesoobsboobs","iloveuranium6969","iloveyuriandolivesyesyes","imbitcth","imgur","imsupacool1","imurfavcousin_","indiramachado5","inesmnicholson","ingrydmara44","insertt1username","intrimmouldings","introvertgirl19","iosonoariiiii","iraauraaa","irenehernandezceballos","irina_I15","iriniagapi1979","irishkokichi","isa_is_a_star","isaacsonk","isagi_skici","isaswysqqfdk","isema6543","ishirpriv","ishowbaran","isidropena898","islamcampbell","itzurpalmxl15","ivasyshynveronika09","ivonnereu0143","iwinpov","iwishiwasgnocchi5000","iyaddadou30","izzypaw_","izzytaylor299","jackmclaughlan1","jacksonjuliodasilva899","jacktheomnitherian","jadestrahorn","jae3217","james06540147","janalexisgardon","janicedsz","janicekorzik","jcbatterson05","jchrist1445","jemmalevey","jessh2801","jessicastaveley10","jester_fantfc","jihan_fadillha19","jillianfranke","joeharding338","johnkeithday","juanjo002","juggalojuice","juliajuliajoby","justcooper2013","kahrobaetd","kaliecia_starykids","kamrulhasanrnl","kareenerrr","kashikislut","kashlynyoung","katenerida","katherynealvarez2408","katybuter","kaydoodlezz_","kaylerrrrrrrrrrrr","kayrichardson1234","kbelianini","kdabode","keetjuhhhhhh","keltech77","kendahl0806","kendanotal","kepsta","kethalyni","kgaillard375","khalifa0365","kidskidsbaby9","kilimorgan66","kimthanhdth219","kingemoney14780","kirstenrickert","kissy4them","kittyboatrangbatna","kiyabutnotkiya","kkgomots","kminadeoro","kolletts","komalsolaskar1992","kora_secret11","korralittfif","kpoppetalxo","kreaves651","kristibillington","krsticlena175","kucukelaarya","kukusherin413","kurisioux","kyledns","l1lym0nst3r","l1vingd3adppl","lachlanj3","lambra0013","lamkpdlr","landrycr","lanescoggins456","lauracamilarodriguezllach","laurrose","laylamarchant0142","leilianefloros","leilykhorsandi","lena_strawbz","lenaa_g17","lewonz_","liamgrenfell","liaromney","liasacccont","lilyroset1904","lisa_4531","lisacosta52","lisak861729","littlepest23","liza_wynter","ljklf1","lll_Apricity_lll","llueve_o","llx0r","lnorman0404","lo0251092","localpuppeteer0332","lonaxix","lonewolf35533","loshnimanugolu","louloudenick05","loveandlemons","lowkeycheesewiz4life","lrosedesignsjewelry","lstog201413xx","luciaeliuu","luciglenn","luckystqrrr","lucrystals","ludkaivancovazu","luldushku","luls6d51m4","luluterrey","lumi_pollack_17","lunasyrova","luvsxliya","luxuryonadime","luznnegron1","lyaluv51","lynnlovesthe90s","lynnnelizabeth","lyralucien07","mTheBest4203","m_reading01","maciiweil14","maczozselyke","madelineglassco","madelynnmeyer12","maelizziexx","majorbitch1982","makaylapoloni","makspops","malbayrak743","malekalazeroy","malikaxsd","mamabillal","mamambutu1","mamamiouno","manen1485","manha_luv","manosycolores","manoura0427","manuelamoreirax","mariamdenijev","mariepitioh","marijadjuric90044","marinricci0496","marisolh6","markeabartolol","markemily23","markneil9166","marseyliversey","marsheart","martinimishka","marvoulsmeg5","maryjgarcia","maryklnc","masintasriana","matildaolsen60582","matthew995500033","matthewpryor401","mattieisagaynusance","mauimom2","maviyah6667","maweceq","mayafonseka13","mayarants13","mazubamambo","mba603962","mckenzie09311614","mcmullink08","meadowjb","meatlessmonday","meeeeeeeep13","meelwoki","meep3rino","melissamarsh0088","melodyandgir","melodydarby3","meowzana","merbear816","methara555","mgarciazumhoff","mgnbutler6602","mhoosat57790","michaelyhh","midjourneyhero","midnight_luna_ibis","miguelperezcabello","mikelenjelo434","mikinleyforbes","milannonder","mimiebibie99","minimysterys","minnesota_mommabear","miriammgonzalezz001","mirrorgem__111","misosoupyumyum","misthashria","mitchmorgan92","mizzowiz","mizzydhael","mka10dosanjh","mkcqueens","mlltyz_","mohammadzahlan18","momo_wowobear","momoyaoyorozu1234","monicanicoleq","moonWacher1373","morgangoodwin2014","morrisaanne","moskaliukdaniela109","motoedge723","motyalev","moyakerp","mrrbath10","mrshropsharp","muichiro_sz","multistan7746","musfirahmemonsallat","musicluvr_","mustafa_abody","mynewroots","mzumrud772","n0braInSinSid3H3rE","n1xoa","namsucorps","nancydte","naomiazizov","naomig0029","natjkdf1nrwg47","navilully","ne0n_le0n","neonducklingss","ngochuynhphan01","nguyenkieuthienan","nguyenmytiendt99","nigel2975","nikoossalt","nils_ar_glomd","nils_ar_inte_okej","njegrm","nl7827080","nmvc08062015","nnabethchase","nneehann","no_xa36","nofalmella","nolan8467","noorabolandin1400","nothiskitty0211","notpossessed264","noturotaku","ntashaclient","ntsFath","nufiventure","number1infecticalfan","nurankaltar49","nwallace193","oawjeulg9z","officialryanraynold","og_RoraHolic","oinDrila282013","okaforamaka259","oliviaw1631103","onyx_claws","onyxaq","orelpup12","ouabhfan4ever","p4ws4ndp4nk4k3s","padma021983","paintyuh","paisleydonnelly0390","palestine_789","pannanuchiha33","par00981022","parris9942","pattymoss4","peanutbutterandfitness","pennyflorczak","pennyforyourthoughts47","percyjacksonsister2","persephonehope14","petertsouk","peynirekmeksevin","phillipsekw913","pihu64p","pink_dragonfly","pinkiecupcakeee","pixelghxul","pj04eva","playmeamelodyy","polinabucneva476","pompomaru","poncianomicilene","poonpooncore","prettyvibbecreatives","princessdiana_royalheart","project_X5524","prometricexam","proteinbreakfastclub","provincialhome","prvihana","puma","pv_design","pynarlidia_officall","q_vm1z","qintinLA","qu5nc","quantumboltcrazy","questionyourworld","quigleyholly0746","quiltlady1943","quit193","r864114","ra4ngl","raadperla","rainnwing","random_pics123","rarberiver","rarestera","rasikakawade26","re4034428","realandvibrant","rebeccasloan78","recipesgaleryfood","redorangeandpink","reide3014","reignneufeld","remas111ml","renadswzyad","reneegondova","rennierove00","reyasumlut","reynafilomeno1987","rezanova2510","rileylgojkovich","rillablythee","rindesu15","ritratto68","riverosdiana","rlg1962","rocksandmudandmylittlesnailbud","rockstarlaiah","ronniesreality","rosebuds71","rosemoon_13","rosildacostadiniz1","rubiemoore2012","rushiecakes17morales","rustyanimator","ruzadriana72","ruzgaristeww","ryanledj","s3bse6__","s6tryn","sC00KI3M0NST3Rs","sadece1gul","sadm87973","sado82124","sage_kei","sagomaNga","sahrakoyuncu8","salen13","salinayusem","samultan33","sandra_cali_8","sanzienific","saramijovic13","sbrndiarov","scarlettlilysedek","scarlettnabi90","schlomocopernicus","schneidermusic","sciborjulia5","selenaleek","selenawild0504","serenajoy_spilled","shadoww4002","sharvitikhe","shavindiranasinghe","shecooksmagic","shelovescaprisun","shencomix","sherryruirui","shidouswhifecuzwhynot","shimmerghodke","shopamazonfindsdaily","shopdoen","shopjuliamarie","sibelefiloglu","siddikizannat","silas_gartland_official","silkeengeltje","simanur23kaya23","simonekhalihah","sisca_thegoattttt","sistersguidetostyle","skysdalimit214","skythedragon1","sleepystar1010","smokecheddadaassgetta","smokeebeeheeXD","snail_residue","snook3334","so7glazer","socialbutterfly1994","sofiaisabellaaa111","sollhdepilacao","sonammeenabyadal","sone4kagureva","soscared_ofmyguitarr","sourxx_","southindiajewelsfashion","spaghettisuperior","sparkly_STAY_143","spes1287","spotify","squishymangobubble","srrylade","ssgt500","ssl0n","starzzzzzzzzzzz12345678910","stashicasta","stayzforlife","stellaateabagel","stellamackberg","stellaslemonade","stetmil","stevensi66","stevoras63","strawkiraberry","strongestbadder","suasrealangel","succykate","sufiaa210","sugarcookie4real","sunildeshpande456","sunnythesunshine1","sunriseonthereaping1","sunshineontheeastcoast_","susby080","suzi0580","swaggy_maggie","swarovski","sweebunni","sweetangelicpup2008","sweetgreen","swettie27","syd_ney3","sympa918bsn","taaaadeb","tamannatknr","tarayay0117","taylorswiftklce","teammcgavock","teexdcom","tekill0050","tessaweening12","thapashivram30877","thatfluffyleopard","the_Pogue_4_life2011","the_serpents_head","the_weeping_angel","theblackbutterfly","thedragongirl1219","theglat1213666","thegreatfishinthesky","thelightinthepqinting","themayfieldf","thenickwilkins","theonly1marisol","thepreppypinkpig","thestudyaesthetics","thimeshpathirana","thus_consequently","tiablink11cuteslay","tiktok","tillatemyusername","timelesswardrobes","timpopa","tinybuddha","titagarcia1212","tmobile","tobinglakisha","tobyycampbell","tolgachome","torichakraborty2012","torijenkins","townkimmy","trapaneseannamaria2","trend269","tsukishiroyurikochan","tubii_core","tuff_like_nanny_plum","tutensigra","tuyet04103022","twilightstvr","twmr4b","tyhzan","u6822297998","u9922073767","ulibaysie","umbreon01971","uniicorncaandy","unique_alien_","urgirl_sena","url0c4l_th3ri4n","urlocalpi5ces","urluvtalia","urumiakamakireal","user_13568","uzrr_ivaa","vaaniaaaa","valemejiaaaaestheticgirlie","valscontreras","vanessaholland34","vasiliakyriacou","vblover123","veraeuropa1912","veronikaovhell","vicka2shoes","vickijill74","vicriako","victoriasvanillahearts","vikiolejarova","villijavihrea","vilouser","vinny_bud","violet28711","violetlevans12","violettietheunicorn","vivienne_angel","vivigaultney","vixxenyappz2763","viyaura","vladimirskalsky","vonguyenkimngan2003","vsxcqbin","vylkv","w0lfgng67","w1tching_hour","waffledeekirby","waffulpup","wattpad","wea00110054","weeble4273","weirdcore3","welliott0328","wezzydreadlocks","what_brand_is_your_microwave","whitneyrapotu09","why_always_ammar","whyislifelikethisjustwhy","wickedhealthy","willowandtwigg","winter_luvxs","winterlily18","wislinedupervil381","wonhee_wonders","woolblossoms","writtenbyoliviar","xH0n0r","xarverie","xnaxiex","xo6oill","xo_reii","xxrxoxoo","yakultsaddict","yaoiismyfood","yasakeh","yaumiila","yelekci_hilaloffical","yelizwp0","yeriayr1_","yilmaztuanaa_","yilmazziynet","yilochie","yirqns","yk_riddhii","yonugleotony","yorupawzz_","your_pannekake","yunniee_luv","yushiicat","yzHinataxz","zahrahchoudary13","zaqnur","zaramirunaolaru","zehraismat","zeroxokry","zeyzeyysare","zilijen034","zilly_fellooz","zirli999satana","zogova0012","zoktay2344","zoktaykalppbwn","zudchud","zuzankazuu","zzzdomo21"],"deg":[1,2,2,23,2,1,2,1,2,1,2,2,1,15,1,2,2,1,13,1,1,1,1,2,3,1,2,1,1,30,1,1,1,1,2,1,12,3,5,2,5,10,1,2,1,4,1,3,1,2,38,2,4,3,1,2,17,1,2,18,1,4,3,26,1,1,1,3,5,1,2,1,1,1,3,21,1,1,1,2,1,31,1,1,4,2,2,1,1,1,4,1,1,6,1,1,1,25,3,4,1,1,5,16,1,2,1,4,1,1,2,2,3,3,4,1,1,2,2,29,2,23,1,4,20,1,1,1,1,1,1,2,5,32,4,31,2,3,1,1,1,1,40,2,2,1,1,1,3,1,1,49,5,2,1,2,1,31,1,2,4,2,3,3,1,2,2,1,7,1,13,1,1,4,2,1,1,1,1,2,2,1,1,11,1,2,2,2,1,2,1,36,1,1,2,1,1,1,1,1,10,1,1,1,1,1,37,2,1,1,2,2,4,1,1,1,2,1,1,1,2,37,2,1,1,1,4,1,2,4,1,1,1,1,1,3,1,6,1,1,4,1,1,1,2,2,2,2,1,14,2,2,1,3,4,2,21,6,1,1,2,3,1,4,23,4,2,1,1,2,4,3,2,1,2,2,1,28,1,1,1,4,23,2,2,1,2,1,1,1,1,1,1,2,1,1,42,26,9,1,2,3,2,1,3,2,3,1,1,2,6,2,3,3,22,4,3,1,33,3,1,1,3,8,6,1,2,1,1,2,3,1,4,4,1,4,29,3,1,3,4,11,3,2,1,4,4,5,2,1,2,1,2,1,32,1,1,1,2,1,1,17,1,1,26,1,2,2,2,2,1,1,1,1,2,3,1,1,2,2,2,29,1,1,6,1,9,1,1,3,3,1,1,1,2,1,11,1,1,1,2,1,4,1,3,1,1,2,2,10,15,3,12,1,5,29,2,1,20,17,5,7,2,7,2,1,2,3,1,1,1,10,1,1,2,2,2,3,1,6,1,2,20,2,23,3,1,4,2,2,1,2,2,6,3,1,2,6,1,1,19,2,2,1,1,1,1,1,2,29,1,1,2,19,1,1,1,1,1,8,1,3,1,1,2,1,2,1,1,1,4,1,1,2,4,12,1,1,3,3,1,1,1,1,1,3,1,1,2,1,4,5,1,2,12,1,1,1,3,1,2,3,1,1,1,5,5,1,3,1,2,1,2,1,1,4,2,2,1,1,1,1,2,2,1,2,4,1,30,1,29,1,1,1,1,20,4,1,19,1,4,1,2,2,1,1,2,1,1,1,1,1,1,1,1,1,1,1,1,1,2,1,7,1,11,31,1,1,1,2,1,2,1,1,2,14,1,2,4,3,1,2,1,1,1,3,1,4,2,18,3,2,1,1,2,4,1,18,3,2,6,11,1,4,19,1,2,1,1,1,2,1,4,1,1,1,3,1,1,1,1,1,1,1,1,1,1,17,1,1,1,19,1,1,1,2,1,2,5,1,1,1,1,1,4,1,1,7,15,1,1,2,2,1,2,1,2,2,1,1,1,17,1,2,29,2,1,1,1,2,1,1,1,5,2,1,1,3,1,1,1,2,1,1,2,1,1,21,1,4,1,1,1,2,1,1,1,10,2,1,1,16,1,1,3,3,12,1,1,4,3,6,3,2,2,13,3,1,2,3,2,1,1,1,4,36,1,5,1,2,2,2,1,1,14,6,1,1,1,1,1,2,4,1,2,1,1,2,1,3,5,2,2,1,7,2,2,1,1,2,3,4,2,7,1,1,1,1,1,2,41,3,1,21,1,1,2,2,2,1,2,1,1,1,1,1,1,1,1,3,1,1,1,4,2,1,21,2,1,2,1,6,1,2,2,1,13,1,2,4,4,2,1,1,1,2,2,1,1,2,2,2,20,1,1,1,2,1,2,4,5,13,1,2,1,1,3,3,1,1,4,1,2,1,3,1,2,27,1,1,1,1,2,1,1,1,6,2,1,1,1,1,1,4,3,1,1,2,1,1,1,1,20,1,36,3,1,1,1,1,2,8,1,1,1,2,2,1,2,1,1,1,1,3,2,1,1,1,1,1,2,4,4,14,1,1,2,4,1,1,1,2,1,16,1,3,1,3,1,6,26,4,1,23,1,3,3,2,2,1,1,2,1,1,1,2,1,13,2,11,1,1,1,1,1,3,1,1,4,1,1,2,2,1,5,2,1,21,1,1,2,1,1,1,4,1,2,1,4,1,1,1,2,2,3,1,1,2,1,3,1,1,2,4,1,2,2,2,2,1,14,3,2,2,1,4,2,1,4,2,3,1,1,1,2,2,2,1,29,1,5,1,1,9,1,2,1,2,1,4,27,1,1,1,3,4,1,1,2,1,1,1,2,1,1,2,1,4,1,3,2,1,3,2,1,2,3,1,1,1,1,3,2,1,22,1,23,1,6,1,4,1,1,1,1,15,2,1,2,3,3,1,22,1,1,1,2,6,2,1,1,2,1,1,2,1,1,1,2,12,1,4,1,3,1,1,2,3,2,1,1,3,1,4,2,2,4,1,4,3,3,2,1,2,1,1,1,2,2,1,6,1,1,1,1,1,2,1,2,16,1,3,1,15,2,3,1,1,1,1,1,2,1,5,1,20,1,1,1,2,29,3,2,2,1,1,3,1,1,1,1,4,1,1,1,1,3,1,2,1,1,1,11,1,1,11,3,1,1,1,1,1,1,1,5,2,3,10,4,3,1,1,2,2,1,24,1,4,1,2,1,1,13,2,1,1,1,2,1,1,2,1,2,1,2,1,1,1,3,1,12,23,1,1,1,1,3,2,3,1,1,1,1,2,1,2,2,1,2,1,3,1,1,6,2,35,1,26,1,1,1,1,1,3,35,1,1,3,1,3,35,1,3,1,1,29,1,5,33,2,2,1,1,1,1,1,1,1,1,1,1,2,1,3,1,1,1,1,4,1,1,1,1,2,1,1,2,2,1,1,2,4,2,1,1,3,2,1,3,1,1,1,1,1,1,1,3,2,1,6,1,13,5,1,4,1,2,15,1,2,3,1,2,2,3,8,2,3,1,1,10,6,20,1,2,2,4,1,1,2],"charlieIdx":511,"notes":{"0":[[],[]],"1":[[],[133]],"2":[[],[318]],"3":[[176,376,683,715,759,787,820,879,911,936,1042,1082,1127],[104,128,178,438,925,952,1023,1160,1358]],"4":[[],[]],"5":[[],[]],"6":[[],[624]],"7":[[],[]],"8":[[318],[]],"9":[[],[]],"10":[[],[]],"11":[[],[]],"12":[[],[]],"13":[[15,195,203,362,1234],[15,25,170,231,307,321,564,962,1234]],"14":[[],[]],"15":[[],[]],"16":[[142],[]],"17":[[],[]],"18":[[],[29,165,501,701,749,1322,1332]],"19":[[],[]],"20":[[],[]],"21":[[],[]],"22":[[],[]],"23":[[],[206]],"24":[[1267],[]],"25":[[],[]],"26":[[381],[]],"27":[[],[]],"28":[[],[]],"29":[[18,43,97,119,157,191,318,415,548,894,1195,1274,1362],[18,43,157,191,314,318,548,1195,1274]],"30":[[],[]],"31":[[],[]],"32":[[],[]],"33":[[],[]],"34":[[],[]],"35":[[],[]],"36":[[296,427],[27,83,296,340,427,775]],"37":[[50],[50]],"38":[[119,1066],[119,1066]],"39":[[],[59]],"40":[[277],[277,901]],"41":[[],[7,21,66,204,356,721,1095,1099]],"42":[[],[]],"43":[[],[]],"44":[[],[]],"45":[[1008,1040],[]],"46":[[],[]],"47":[[1274],[1274]],"48":[[],[]],"49":[[],[]],"50":[[9,37,237,385,732,870,876,1020,1045,1208,1287,1308],[237,766,876,948,1045,1096,1208,1269,1308]],"51":[[],[]],"52":[[],[206,959,1074]],"53":[[1163],[]],"54":[[],[]],"55":[[],[]],"56":[[524,609,660,721,805,1029,1369],[167,479,609,721,880,1369]],"57":[[],[]],"58":[[],[]],"59":[[39,179,322,364,946,1008,1009,1060,1173,1296],[]],"60":[[],[]],"61":[[684],[684]],"62":[[],[282]],"63":[[60,67,109,236,284,292,296,483,771,995,1058,1125,1244],[73,76,579,639,765,809,1004,1226,1229]],"64":[[],[]],"65":[[],[]],"66":[[],[]],"67":[[63],[63]],"68":[[514],[]],"69":[[],[]],"70":[[],[939]],"71":[[],[]],"72":[[],[]],"73":[[],[]],"74":[[142],[]],"75":[[93,220,296,304,316,693,710,945,955,1276],[]],"76":[[],[]],"77":[[],[]],"78":[[],[]],"79":[[142],[]],"80":[[],[]],"81":[[99,261,313,332,364,496,968,1111,1212,1231],[99,248,261,313,329,332,364,968,1111]],"82":[[],[]],"83":[[],[]],"84":[[119,228],[152]],"85":[[],[]],"86":[[],[]],"87":[[],[]],"88":[[],[]],"89":[[],[]],"90":[[264],[264,1342]],"91":[[],[]],"92":[[],[]],"93":[[75,945],[75,246,945]],"94":[[],[]],"95":[[],[]],"96":[[],[]],"97":[[29,143,190,665,894,1039,1043,1059,1148,1205],[29,110,143,894,1039,1059,1205,1309,1319]],"98":[[],[]],"99":[[81],[81]],"100":[[],[]],"101":[[],[]],"102":[[],[]],"103":[[],[297,457,582,589,1072,1074,1186,1213,1344]],"104":[[],[]],"105":[[],[]],"106":[[],[]],"107":[[],[]],"108":[[],[]],"109":[[],[]],"110":[[97],[]],"111":[[548],[]],"112":[[133],[133]],"113":[[133],[133]],"114":[[336,375],[]],"115":[[],[]],"116":[[],[]],"117":[[],[]],"118":[[],[]],"119":[[38,152,163,182,207,266,437,613,674,740],[70,84,153,228,333,910,1075,1088,1283]],"120":[[191],[]],"121":[[107,156,267,325,338,433,853,916,973,1054,1066,1122,1298],[129,196,593,756,818,843,861,1262,1333]],"122":[[],[]],"123":[[],[713]],"124":[[28,177,230,251,272,369,411,545,1067,1191],[170,251,272,369,411,545,606,691,1036]],"125":[[],[]],"126":[[],[]],"127":[[],[]],"128":[[],[]],"129":[[],[]],"130":[[],[]],"131":[[617],[]],"132":[[],[102,206,658,1074]],"133":[[1,112,113,296,466,689,1038,1050,1272,1357],[247,260,302,305,311,934,961,1187,1351]],"134":[[],[]],"135":[[253,293,296,363,490,566,623,799,813,970,1031,1071,1220],[253,293,296,490,566,623,813,1071,1314]],"136":[[221],[]],"137":[[142],[]],"138":[[],[]],"139":[[],[]],"140":[[],[]],"141":[[],[]],"142":[[16,74,137,342,454,513,887,937,1044,1338],[79,166,186,217,408,422,769,905,1316]],"143":[[],[]],"144":[[],[]],"145":[[],[]],"146":[[],[]],"147":[[],[]],"148":[[1355],[]],"149":[[],[]],"150":[[],[]],"151":[[456,493,783,790,831,867,1013,1016,1204,1285],[445,447,456,783,831,867,988,1013,1204]],"152":[[],[]],"153":[[],[152]],"154":[[],[]],"155":[[],[]],"156":[[],[]],"157":[[212,310,312,398,417,626,781,817,860,974,1202,1214,1350],[310,312,339,515,781,797,817]],"158":[[],[]],"159":[[],[]],"160":[[610,1274],[]],"161":[[277],[]],"162":[[34,1274],[]],"163":[[119],[119]],"164":[[],[]],"165":[[],[18]],"166":[[142],[]],"167":[[],[]],"168":[[514],[514]],"169":[[],[]],"170":[[13,44,64,124,473,647,977,1021,1207],[]],"171":[[],[]],"172":[[],[]],"173":[[296],[117,1086]],"174":[[],[]],"175":[[],[]],"176":[[],[]],"177":[[],[]],"178":[[],[]],"179":[[59],[]],"180":[[282],[]],"181":[[],[]],"182":[[],[]],"183":[[],[116,146,188,218,285,441,516,586,1037]],"184":[[],[]],"185":[[191],[]],"186":[[142],[]],"187":[[957],[]],"188":[[],[]],"189":[[],[1347]],"190":[[],[]],"191":[[169,300,306,337,428,560,819,844,848,947,965,1273,1325],[120,185,290,348,452,694,821,920,1124]],"192":[[],[]],"193":[[],[]],"194":[[1274],[]],"195":[[],[]],"196":[[],[]],"197":[[],[]],"198":[[],[]],"199":[[],[]],"200":[[],[42,238,386,573,653,679,822,891,1310]],"201":[[],[]],"202":[[],[]],"203":[[],[]],"204":[[],[]],"205":[[],[]],"206":[[23,52,420,562,605,664,754,830,900,1126,1131,1360,1366],[103,354,419,582,589,595,959,1341,1344]],"207":[[119],[]],"208":[[],[]],"209":[[],[]],"210":[[134],[]],"211":[[],[277]],"212":[[221],[221]],"213":[[],[]],"214":[[],[]],"215":[[],[]],"216":[[1274],[]],"217":[[],[]],"218":[[],[]],"219":[[],[]],"220":[[],[75]],"221":[[136,212,268,310,330,717,744,1002,1113,1337],[296,323,414,536,1123]],"222":[[],[]],"223":[[],[]],"224":[[],[]],"225":[[],[]],"226":[[],[548,1208]],"227":[[],[]],"228":[[],[]],"229":[[1028],[1028]],"230":[[],[]],"231":[[],[]],"232":[[],[]],"233":[[],[]],"234":[[],[]],"235":[[415],[415]],"236":[[],[]],"237":[[50,1287],[50]],"238":[[],[]],"239":[[],[]],"240":[[1288],[1288]],"241":[[],[]],"242":[[],[]],"243":[[],[]],"244":[[],[]],"245":[[],[]],"246":[[],[]],"247":[[],[]],"248":[[],[]],"249":[[473,550,842,923],[460,473,668,707,735,816,940,991,1092]],"250":[[],[943]],"251":[[],[]],"252":[[],[]],"253":[[135],[]],"254":[[418],[418]],"255":[[],[]],"256":[[210,296,345,619,774,850,859,994,1171,1342],[296,619,774,850,994,1171,1320,1342,1343]],"257":[[314,315],[314,315]],"258":[[],[]],"259":[[],[]],"260":[[133],[]],"261":[[81],[]],"262":[[],[]],"263":[[],[390]],"264":[[46,90,274,301,491,704,724,841,856,883,1206],[]],"265":[[174,264],[]],"266":[[],[]],"267":[[],[]],"268":[[],[]],"269":[[381],[]],"270":[[548],[548]],"271":[[415],[]],"272":[[],[]],"273":[[],[]],"274":[[134],[]],"275":[[],[1040]],"276":[[],[]],"277":[[40,148,181,211,234,364,811,901,902,999,1183,1282,1355],[20,161,364,924,953,1152,1282]],"278":[[],[]],"279":[[],[]],"280":[[],[]],"281":[[151,1285],[151]],"282":[[14,62,180,222,295,364,462,463,494,699,847,878,1184],[62,222,364,462,494]],"283":[[894],[]],"284":[[636],[]],"285":[[],[]],"286":[[],[381]],"287":[[],[]],"288":[[],[]],"289":[[],[]],"290":[[],[]],"291":[[],[]],"292":[[],[]],"293":[[],[]],"294":[[],[]],"295":[[],[]],"296":[[17,36,75,134,135,221,256,264,336,469,617,1028,1347],[63,133,173,183,197,381,617,943,1288]],"297":[[298,420,605,729,754,1126,1163,1366],[53,354,419,453,505,582,595,959,1341]],"298":[[],[103,297,354,419,595,959,1074]],"299":[[],[]],"300":[[137],[]],"301":[[],[264]],"302":[[133],[]],"303":[[],[]],"304":[[75],[75]],"305":[[133],[]],"306":[[336,683],[]],"307":[[],[]],"308":[[],[]],"309":[[],[]],"310":[[],[221,974]],"311":[[133],[]],"312":[[157],[]],"313":[[81],[]],"314":[[34,150,213,215,243,257,287,315,525,526,890,1025,1141],[257,280,315]],"315":[[],[]],"316":[[75],[75]],"317":[[],[]],"318":[[2,175,193,370,481,499,572,645,697,1151],[8,252,353,389,657,676,1169]],"319":[[548],[548]],"320":[[],[]],"321":[[],[]],"322":[[59],[59]],"323":[[221,296,414,1123],[]],"324":[[423,585,745],[]],"325":[[],[]],"326":[[],[]],"327":[[],[]],"328":[[],[]],"329":[[],[]],"330":[[221],[221]],"331":[[],[]],"332":[[81],[81]],"333":[[119,152],[152]],"334":[[],[]],"335":[[381],[381]],"336":[[114,731,747,1030,1080,1089,1196,1263,1321,1356],[114,731,747,1030,1080,1089,1196,1263,1321]],"337":[[191],[191]],"338":[[],[]],"339":[[157],[86]],"340":[[36,309],[]],"341":[[475,554,590,644,686,903,912,1112,1318,1327],[]],"342":[[142],[142]],"343":[[894],[]],"344":[[],[]],"345":[[255,1140],[1140]],"346":[[411,1040],[]],"347":[[245,317],[245,444]],"348":[[191],[]],"349":[[],[]],"350":[[],[]],"351":[[],[]],"352":[[894],[]],"353":[[],[]],"354":[[298,391,420,605,729,754,1026,1163,1360,1365],[103,297,457,658,1072,1074,1186,1213,1341]],"355":[[],[]],"356":[[],[]],"357":[[],[]],"358":[[1195],[]],"359":[[],[]],"360":[[],[]],"361":[[379,508,1085,1256,1293,1317,1326],[379,455,508,675,1085,1093,1256,1317,1326]],"362":[[],[]],"363":[[],[]],"364":[[59,81,142,205,277,282,624,1040,1170,1267],[]],"365":[[],[]],"366":[[],[]],"367":[[],[894]],"368":[[],[]],"369":[[],[]],"370":[[],[]],"371":[[],[]],"372":[[],[]],"373":[[],[]],"374":[[],[]],"375":[[264],[]],"376":[[],[]],"377":[[],[]],"378":[[418],[]],"379":[[],[]],"380":[[],[]],"381":[[30,78,138,286,296,335,727,800,832,975],[26,86,219,269,303,335,424,446,1301]],"382":[[],[]],"383":[[],[]],"384":[[790],[790,1165,1240]],"385":[[],[]],"386":[[],[100,200,598,790,867]],"387":[[],[]],"388":[[],[]],"389":[[318],[1277]],"390":[[],[]],"391":[[],[]],"392":[[],[]],"393":[[],[]],"394":[[],[]],"395":[[],[]],"396":[[403,480,596,760,1027,1156,1178,1221,1228,1268],[]],"397":[[],[]],"398":[[],[]],"399":[[],[]],"400":[[],[]],"401":[[],[]],"402":[[617],[244,617]],"403":[[],[]],"404":[[1090],[]],"405":[[],[]],"406":[[],[]],"407":[[469],[]],"408":[[142],[]],"409":[[],[793,1222,1280]],"410":[[151,412,790,867,949,1285],[151,412,790,867]],"411":[[],[]],"412":[[410,790,867],[410,790,867,1242]],"413":[[],[]],"414":[[221,323],[323]],"415":[[122,235,271,350,368,498,607,791,941,964,993,1247,1354],[271,368,498,502,607,941,1354]],"416":[[],[]],"417":[[],[]],"418":[[49,254,849],[49,254,378,444,719,798,849,1007,1304]],"419":[[754,1360],[103,206,297,354,595,959,1074]],"420":[[],[]],"421":[[423,745,1155],[745,755,1155]],"422":[[],[]],"423":[[],[]],"424":[[381],[]],"425":[[],[]],"426":[[],[]],"427":[[],[36]],"428":[[],[]],"429":[[],[]],"430":[[],[]],"431":[[],[393,422,533,581,629,661,907,1105,1106]],"432":[[],[]],"433":[[],[]],"434":[[469],[]],"435":[[851],[]],"436":[[],[]],"437":[[],[119]],"438":[[],[]],"439":[[762],[444,762]],"440":[[],[]],"441":[[118],[]],"442":[[172,440,557,578,677,716,896,919,989,1300],[394,600,677,737,763,875,1056,1194,1237]],"443":[[],[1092]],"444":[[71,154,347,418,439,555,574,681,851,1063,1091,1109,1265,1367],[]],"445":[[151,1285],[]],"446":[[],[]],"447":[[151,1285],[151]],"448":[[],[]],"449":[[],[668]],"450":[[],[]],"451":[[],[940]],"452":[[191],[]],"453":[[],[354,419,959]],"454":[[142],[142]],"455":[[],[]],"456":[[],[]],"457":[[1163],[658,1246]],"458":[[],[]],"459":[[],[]],"460":[[184,538,671,682,788,792,845,908,1120,1162],[327,522,523,706,742,1070]],"461":[[1265],[]],"462":[[],[]],"463":[[],[]],"464":[[],[]],"465":[[],[]],"466":[[],[]],"467":[[],[]],"468":[[],[]],"469":[[107,296,390,434,465,542,739,931,939,963,1024,1190,1346,1348],[48,255,407,602,709,739,1065,1248,1346]],"470":[[],[]],"471":[[],[]],"472":[[1195],[]],"473":[[29,170,249,296,360,364,745,780,864,876],[]],"474":[[],[]],"475":[[],[]],"476":[[],[]],"477":[[],[]],"478":[[],[]],"479":[[56,144,609,721,1193],[]],"480":[[],[]],"481":[[318],[318]],"482":[[],[]],"483":[[],[]],"484":[[],[]],"485":[[],[]],"486":[[1028],[]],"487":[[],[]],"488":[[],[]],"489":[[],[]],"490":[[135],[135]],"491":[[],[]],"492":[[],[]],"493":[[],[151]],"494":[[282],[282]],"495":[[3,121,429,431,442,651,892,1035,1076,1215],[]],"496":[[],[]],"497":[[],[]],"498":[[1060],[]],"499":[[318],[318]],"500":[[],[]],"501":[[],[]],"502":[[],[]],"503":[[],[]],"504":[[],[]],"505":[[],[453]],"506":[[],[]],"507":[[],[]],"508":[[],[]],"509":[[],[]],"510":[[151,1285],[151]],"511":[[473,585,745,780,790],[]],"512":[[],[]],"513":[[142],[]],"514":[[68,168,1265,1339],[68,168,1265]],"515":[[],[]],"516":[[],[]],"517":[[],[]],"518":[[1274],[1274]],"519":[[],[]],"520":[[1364],[]],"521":[[957],[957]],"522":[[],[]],"523":[[],[]],"524":[[],[]],"525":[[],[314,526]],"526":[[525],[314,525]],"527":[[],[]],"528":[[884,894],[]],"529":[[],[]],"530":[[],[735]],"531":[[],[]],"532":[[],[]],"533":[[],[]],"534":[[],[]],"535":[[894],[894]],"536":[[221],[]],"537":[[],[]],"538":[[],[]],"539":[[],[]],"540":[[],[]],"541":[[],[]],"542":[[469],[]],"543":[[550],[]],"544":[[],[]],"545":[[],[]],"546":[[608,609,764],[]],"547":[[],[]],"548":[[29,85,226,263,270,319,426,906,1090,1279],[29,111,226,263,270,426,906,1090,1328]],"549":[[],[]],"550":[[89,209,504,575,594,632,725,778,899,956,979,1073,1189,1203],[543,627,725,954,967,1052,1114,1135,1359]],"551":[[],[]],"552":[[],[]],"553":[[],[]],"554":[[],[]],"555":[[551,808,877,882,932,1100,1138,1271,1289,1294,1305,1345,1368],[444,772]],"556":[[563,617],[617]],"557":[[],[]],"558":[[33,199,242,430,485,547,569,1010,1046,1049,1218,1249,1315],[458,1158,1233,1250,1257]],"559":[[],[]],"560":[[191,1140],[1140]],"561":[[],[]],"562":[[],[206]],"563":[[],[]],"564":[[],[]],"565":[[],[]],"566":[[],[]],"567":[[],[]],"568":[[],[]],"569":[[],[]],"570":[[],[]],"571":[[],[]],"572":[[],[]],"573":[[],[]],"574":[[],[]],"575":[[],[]],"576":[[],[]],"577":[[],[]],"578":[[],[]],"579":[[],[]],"580":[[],[]],"581":[[],[]],"582":[[729,1163],[]],"583":[[],[]],"584":[[423,585,745,829,1361],[423,745]],"585":[[144,324,423,745,790,867,1137,1192,1281,1361],[324,584,621,790,829,867,1137,1361]],"586":[[],[]],"587":[[],[]],"588":[[],[]],"589":[[],[]],"590":[[],[]],"591":[[],[668]],"592":[[],[]],"593":[[],[]],"594":[[],[]],"595":[[420,754],[103,206,297,354,959,1074]],"596":[[],[]],"597":[[],[1040]],"598":[[65,386,790],[]],"599":[[],[943]],"600":[[],[]],"601":[[],[816]],"602":[[],[]],"603":[[],[]],"604":[[],[]],"605":[[],[]],"606":[[],[]],"607":[[],[]],"608":[[],[]],"609":[[56,546,608,628,669,764,824,929,1017,1117],[]],"610":[[123],[]],"611":[[],[]],"612":[[],[]],"613":[[],[]],"614":[[],[1092]],"615":[[1170],[1170]],"616":[[],[]],"617":[[115,131,141,296,402,556,563,618,1136],[]],"618":[[617],[617]],"619":[[],[]],"620":[[621],[621,921]],"621":[[585,620,745],[620,745,834,921]],"622":[[],[]],"623":[[135],[135]],"624":[[6,364,464,527,549,835,985,1062,1129],[364,720,835,909,1062,1129]],"625":[[],[]],"626":[[221],[]],"627":[[],[]],"628":[[],[]],"629":[[],[]],"630":[[1288],[]],"631":[[],[]],"632":[[550,594],[550]],"633":[[],[]],"634":[[],[]],"635":[[],[]],"636":[[],[1288]],"637":[[],[]],"638":[[],[]],"639":[[],[]],"640":[[],[]],"641":[[],[]],"642":[[],[]],"643":[[],[]],"644":[[],[]],"645":[[],[]],"646":[[],[]],"647":[[4,98,105,308,309,355,570,825,1175],[4,105,334,432,1001,1139,1168]],"648":[[],[]],"649":[[],[]],"650":[[],[]],"651":[[10,91,357,359,484,529,532,642,643,881,1223,1307,1330],[10,484,692,1051,1223]],"652":[[],[]],"653":[[],[]],"654":[[],[]],"655":[[940],[]],"656":[[],[]],"657":[[318],[]],"658":[[],[457,1246]],"659":[[],[]],"660":[[],[]],"661":[[],[]],"662":[[],[]],"663":[[],[]],"664":[[],[103,206,1074]],"665":[[],[]],"666":[[],[]],"667":[[717,894],[717]],"668":[[145,262,449,591,650,680,854,926,930,1290],[]],"669":[[],[]],"670":[[],[]],"671":[[],[460]],"672":[[],[681]],"673":[[],[]],"674":[[],[]],"675":[[],[]],"676":[[318],[]],"677":[[],[]],"678":[[],[]],"679":[[],[]],"680":[[],[]],"681":[[92,672,750,992,1260],[22,202,444,750,992,1107,1260,1313,1329]],"682":[[],[]],"683":[[],[]],"684":[[61,77,87,372,392,500,687,712,743,840,866,927,1144],[61,828,866,927,1147,1161,1230]],"685":[[],[735]],"686":[[],[]],"687":[[],[]],"688":[[],[]],"689":[[],[133]],"690":[[],[]],"691":[[],[]],"692":[[],[]],"693":[[75,913],[75]],"694":[[191],[]],"695":[[],[]],"696":[[],[]],"697":[[318],[318]],"698":[[],[]],"699":[[],[]],"700":[[],[]],"701":[[18],[]],"702":[[],[]],"703":[[],[]],"704":[[264],[]],"705":[[],[]],"706":[[],[]],"707":[[95,223,374,478,773,802,827,969,981,982,1014,1104,1133],[561,571,654,705,714]],"708":[[],[]],"709":[[107,134],[]],"710":[[],[]],"711":[[],[]],"712":[[],[]],"713":[[],[]],"714":[[],[]],"715":[[],[]],"716":[[],[]],"717":[[221,667,821],[221,667,821]],"718":[[],[]],"719":[[],[]],"720":[[],[]],"721":[[41,56,479,609,745],[41,56,479,609,745]],"722":[[],[]],"723":[[],[]],"724":[[264],[264]],"725":[[],[550]],"726":[[793,1222,1280],[409,793,1222,1280]],"727":[[],[]],"728":[[],[]],"729":[[],[]],"730":[[1267],[1267]],"731":[[336,774,1128],[]],"732":[[50],[50]],"733":[[],[329]],"734":[[],[1170]],"735":[[530,685,757,767,838,852,917,942,1243],[]],"736":[[1040],[]],"737":[[],[]],"738":[[851],[]],"739":[[709],[]],"740":[[119],[]],"741":[[],[]],"742":[[],[]],"743":[[],[]],"744":[[221,1273],[221]],"745":[[324,423,473,721,790,867,1078,1188],[473,584,585,721,790,867,1085,1188]],"746":[[],[]],"747":[[1128],[]],"748":[[],[]],"749":[[18],[]],"750":[[],[]],"751":[[842],[]],"752":[[],[]],"753":[[],[]],"754":[[],[103,206,297,354,419,595,959,1074]],"755":[[421,1078,1155],[745]],"756":[[],[]],"757":[[],[]],"758":[[],[]],"759":[[],[]],"760":[[],[]],"761":[[],[]],"762":[[439],[439]],"763":[[],[]],"764":[[],[]],"765":[[],[]],"766":[[],[]],"767":[[],[735]],"768":[[],[]],"769":[[142],[1264]],"770":[[537,1085],[537,1085]],"771":[[350],[]],"772":[[555],[]],"773":[[],[]],"774":[[731,1181],[]],"775":[[36],[]],"776":[[1274],[]],"777":[[],[]],"778":[[],[]],"779":[[],[816]],"780":[[],[]],"781":[[157],[157]],"782":[[1265],[]],"783":[[151,1285],[151,1285]],"784":[[],[]],"785":[[],[]],"786":[[],[]],"787":[[],[]],"788":[[],[]],"789":[[],[]],"790":[[384,386,410,412,495,585,745,867,957,1010,1280,1285],[151,206,354,384,745,867,1010,1074,1280]],"791":[[415],[415]],"792":[[],[]],"793":[[409,726,933,1149,1153,1222,1280],[409,933,1149,1153,1280]],"794":[[],[]],"795":[[],[]],"796":[[],[940]],"797":[[157],[]],"798":[[418],[]],"799":[[],[]],"800":[[],[381]],"801":[[],[]],"802":[[],[]],"803":[[],[]],"804":[[],[]],"805":[[],[]],"806":[[],[]],"807":[[],[]],"808":[[],[]],"809":[[63],[1313]],"810":[[],[]],"811":[[],[]],"812":[[],[]],"813":[[135],[135]],"814":[[],[1265]],"815":[[],[]],"816":[[320,395,559,768,779,810,928,938,1084,1103,1119,1185,1295],[72,232,601,663,1157]],"817":[[],[]],"818":[[],[]],"819":[[191],[]],"820":[[],[]],"821":[[437,717],[841]],"822":[[],[]],"823":[[],[940]],"824":[[609],[]],"825":[[],[]],"826":[[933,1033,1153,1280],[933,1033,1280]],"827":[[],[]],"828":[[],[684]],"829":[[585],[584]],"830":[[],[102,206,1074]],"831":[[],[]],"832":[[],[]],"833":[[],[]],"834":[[],[]],"835":[[],[]],"836":[[],[943]],"837":[[],[]],"838":[[],[]],"839":[[1195],[]],"840":[[],[684]],"841":[[],[]],"842":[[470,631,698,751,812,815,871,918,996,1094,1164,1198,1225],[576,588,708,1047,1324]],"843":[[],[]],"844":[[],[]],"845":[[],[]],"846":[[1362],[]],"847":[[],[]],"848":[[436],[]],"849":[[418],[418]],"850":[[266],[]],"851":[[662],[435,444,648,738,893,1068,1182,1245,1284]],"852":[[],[]],"853":[[],[]],"854":[[],[]],"855":[[],[]],"856":[[264,1342],[]],"857":[[],[894]],"858":[[],[]],"859":[[],[]],"860":[[157,221],[157]],"861":[[],[]],"862":[[],[1288]],"863":[[],[]],"864":[[473],[473]],"865":[[],[]],"866":[[],[]],"867":[[151,386,410,412,585,745,790,1285],[151,410,412,585,745,790]],"868":[[],[]],"869":[[],[]],"870":[[],[]],"871":[[],[]],"872":[[],[]],"873":[[],[]],"874":[[],[]],"875":[[],[]],"876":[[50],[50,473]],"877":[[],[555]],"878":[[],[]],"879":[[],[]],"880":[[],[]],"881":[[],[]],"882":[[],[]],"883":[[],[85,264,884]],"884":[[],[]],"885":[[],[]],"886":[[],[]],"887":[[],[142]],"888":[[],[]],"889":[[],[]],"890":[[],[]],"891":[[],[]],"892":[[198,388,532,622,789,804,833,872,976,1012,1041,1180,1224],[517,649,670,789,872,1012]],"893":[[],[]],"894":[[123,127,352,367,474,528,535,667,857,884,1118,1172,1219],[108,123,283,343,535,667,857,983,1335]],"895":[[],[1267]],"896":[[],[]],"897":[[],[]],"898":[[],[]],"899":[[],[]],"900":[[],[206]],"901":[[40,999,1355],[277,1355]],"902":[[],[]],"903":[[],[]],"904":[[],[]],"905":[[142],[]],"906":[[],[]],"907":[[],[]],"908":[[],[460]],"909":[[],[]],"910":[[],[]],"911":[[],[]],"912":[[],[]],"913":[[],[693]],"914":[[],[1288]],"915":[[],[]],"916":[[],[]],"917":[[],[]],"918":[[],[]],"919":[[],[]],"920":[[191],[]],"921":[[620,621],[]],"922":[[151,1285],[151]],"923":[[279,328,405,567,568,659,784,858,1081,1110,1132,1211,1251],[]],"924":[[],[]],"925":[[],[]],"926":[[],[668]],"927":[[684],[684]],"928":[[],[]],"929":[[],[]],"930":[[],[]],"931":[[469],[]],"932":[[],[]],"933":[[793,826,1033,1153,1280],[826,1033,1280]],"934":[[],[]],"935":[[1170],[1170]],"936":[[],[]],"937":[[142],[142]],"938":[[],[]],"939":[[469,1024,1088],[1140]],"940":[[130,451,471,520,646,748,796,823,980,1055,1069,1108,1115],[488,638,655,1216,1323]],"941":[[415],[415]],"942":[[],[]],"943":[[82,140,250,296,599,640,836,966,1167,1199],[35,117,164,233,244,340,476,599,1239]],"944":[[],[]],"945":[[],[]],"946":[[59],[59]],"947":[[74],[]],"948":[[50],[]],"949":[[],[]],"950":[[],[]],"951":[[],[1092]],"952":[[],[]],"953":[[],[]],"954":[[],[]],"955":[[75],[]],"956":[[],[]],"957":[[],[54,102,132,187,521,1053,1130]],"958":[[],[]],"959":[[420,754],[]],"960":[[],[]],"961":[[],[]],"962":[[],[]],"963":[[],[]],"964":[[],[]],"965":[[850],[850]],"966":[[],[]],"967":[[],[]],"968":[[81],[81]],"969":[[],[]],"970":[[],[]],"971":[[],[1288]],"972":[[],[853]],"973":[[],[]],"974":[[157,310,607],[]],"975":[[],[381]],"976":[[],[]],"977":[[32,69,98,118,155,294,673,1134,1143,1270,1291],[98,155,170,246,247,273,344,855,1179]],"978":[[],[]],"979":[[],[]],"980":[[],[940]],"981":[[],[]],"982":[[],[]],"983":[[],[]],"984":[[151,1285],[151]],"985":[[],[]],"986":[[1265],[]],"987":[[],[]],"988":[[151,1285],[151]],"989":[[],[]],"990":[[],[]],"991":[[],[]],"992":[[],[]],"993":[[415],[]],"994":[[390],[]],"995":[[],[]],"996":[[],[]],"997":[[1288],[]],"998":[[],[]],"999":[[],[]],"1000":[[],[]],"1001":[[],[]],"1002":[[221],[]],"1003":[[151,1285],[151]],"1004":[[],[]],"1005":[[],[1265]],"1006":[[],[1170]],"1007":[[418],[]],"1008":[[],[]],"1009":[[],[]],"1010":[[96,159,790],[159,341,396,558,790,1097,1252]],"1011":[[1265],[1265]],"1012":[[],[]],"1013":[[],[]],"1014":[[],[]],"1015":[[1267],[1267]],"1016":[[],[]],"1017":[[],[]],"1018":[[151,1285],[151]],"1019":[[1274],[]],"1020":[[50],[50]],"1021":[[],[]],"1022":[[],[]],"1023":[[],[]],"1024":[[],[]],"1025":[[],[314]],"1026":[[],[354]],"1027":[[],[]],"1028":[[147,174,229,265,436,450,540,713,1121,1128,1140,1145,1176,1364],[229,265,375,486,889,972,1121,1159,1258]],"1029":[[],[]],"1030":[[1181],[674]],"1031":[[],[]],"1032":[[],[]],"1033":[[],[]],"1034":[[],[]],"1035":[[],[495]],"1036":[[],[]],"1037":[[183],[]],"1038":[[],[]],"1039":[[97],[97]],"1040":[[11,45,275,346,364,416,597,695,736,1303,1331],[11,45,346,364,365,416,736,1303,1340]],"1041":[[],[]],"1042":[[],[]],"1043":[[],[]],"1044":[[142],[142]],"1045":[[50],[50]],"1046":[[],[]],"1047":[[],[]],"1048":[[],[]],"1049":[[],[]],"1050":[[],[]],"1051":[[],[]],"1052":[[550],[]],"1053":[[],[]],"1054":[[],[]],"1055":[[],[940]],"1056":[[],[]],"1057":[[1265],[1265]],"1058":[[],[]],"1059":[[97],[]],"1060":[[],[]],"1061":[[],[]],"1062":[[624],[]],"1063":[[],[444]],"1064":[[],[]],"1065":[[],[]],"1066":[[],[]],"1067":[[],[]],"1068":[[],[]],"1069":[[],[]],"1070":[[],[]],"1071":[[135],[]],"1072":[[],[]],"1073":[[],[]],"1074":[[],[53,354,419,453,505,582,595,959,1341]],"1075":[[],[]],"1076":[[51,291,326,400,468,580,611,718,761,1101,1146,1209,1264],[51,326,400,580,611,718,1101,1146,1209]],"1077":[[],[]],"1078":[[423,745],[745,755]],"1079":[[],[]],"1080":[[336],[336]],"1081":[[],[]],"1082":[[],[]],"1083":[[],[]],"1084":[[],[]],"1085":[[19,361,366,482,684,745,770,780,1241,1299],[]],"1086":[[296],[]],"1087":[[],[]],"1088":[[],[]],"1089":[[],[336]],"1090":[[],[]],"1091":[[],[]],"1092":[[126,443,487,552,587,614,777,801,897,951,1032,1150,1349],[492,592,634,635,869]],"1093":[[],[]],"1094":[[],[]],"1095":[[],[]],"1096":[[50],[]],"1097":[[544,1010,1083],[57,888]],"1098":[[],[151]],"1099":[[],[]],"1100":[[],[]],"1101":[[],[]],"1102":[[],[]],"1103":[[],[]],"1104":[[],[707]],"1105":[[],[]],"1106":[[],[]],"1107":[[],[]],"1108":[[],[940]],"1109":[[406,413,506,553,746,786,803],[444,604,700,1255]],"1110":[[],[]],"1111":[[81],[81]],"1112":[[],[]],"1113":[[221],[221]],"1114":[[],[]],"1115":[[],[]],"1116":[[55],[]],"1117":[[366,609],[]],"1118":[[894],[]],"1119":[[],[]],"1120":[[],[]],"1121":[[264],[]],"1122":[[],[]],"1123":[[221],[323]],"1124":[[1354],[]],"1125":[[296],[]],"1126":[[],[206,297]],"1127":[[],[]],"1128":[[],[]],"1129":[[624],[]],"1130":[[957],[957]],"1131":[[],[206]],"1132":[[],[]],"1133":[[],[707]],"1134":[[],[]],"1135":[[],[]],"1136":[[],[]],"1137":[[],[]],"1138":[[],[555]],"1139":[[],[]],"1140":[[],[]],"1141":[[],[]],"1142":[[],[]],"1143":[[],[]],"1144":[[],[]],"1145":[[],[]],"1146":[[],[]],"1147":[[],[]],"1148":[[],[97]],"1149":[[793,933,1033,1153,1280],[793,933,1033,1153,1280]],"1150":[[],[]],"1151":[[318],[318]],"1152":[[],[]],"1153":[[793,826,1033,1149,1280],[826,1149]],"1154":[[1274],[]],"1155":[[],[]],"1156":[[],[]],"1157":[[],[]],"1158":[[],[]],"1159":[[],[]],"1160":[[],[]],"1161":[[684],[]],"1162":[[],[]],"1163":[[],[]],"1164":[[],[]],"1165":[[106,201,371,509,577,806,950,998,1102,1235],[149,382,383,399,489,539,656,865,1266]],"1166":[[],[]],"1167":[[],[]],"1168":[[],[]],"1169":[[318],[]],"1170":[[214,364,541,583,603,615,633,696,734,741,935,1006,1336],[349,364,565,615,1077,1186,1246]],"1171":[[],[1065]],"1172":[[894],[]],"1173":[[],[59]],"1174":[[],[]],"1175":[[],[]],"1176":[[1028],[1028]],"1177":[[],[]],"1178":[[],[]],"1179":[[],[]],"1180":[[],[]],"1181":[[774],[]],"1182":[[],[]],"1183":[[],[]],"1184":[[],[]],"1185":[[],[]],"1186":[[],[]],"1187":[[],[]],"1188":[[],[]],"1189":[[],[]],"1190":[[],[]],"1191":[[],[]],"1192":[[55,585,863,885,1116,1259],[101,585,1142,1166]],"1193":[[],[]],"1194":[[],[]],"1195":[[],[358,472,839,904,1253]],"1196":[[1030],[]],"1197":[[],[]],"1198":[[],[]],"1199":[[],[]],"1200":[[],[]],"1201":[[],[]],"1202":[[],[]],"1203":[[],[]],"1204":[[151,1285],[151]],"1205":[[],[]],"1206":[[],[]],"1207":[[171,225,288,397,425,477,678,722,944],[]],"1208":[[394],[]],"1209":[[],[]],"1210":[[],[]],"1211":[[],[]],"1212":[[],[81]],"1213":[[],[]],"1214":[[],[]],"1215":[[12,259,299,387,467,507,637,641,711,1079,1200,1201,1292,1334],[503,625,652,690,702,794,1174,1312,1363]],"1216":[[],[]],"1217":[[151,1285],[151]],"1218":[[],[]],"1219":[[1128],[]],"1220":[[],[]],"1221":[[],[]],"1222":[[409,726,1280],[409,726,793,1280]],"1223":[[],[]],"1224":[[],[]],"1225":[[],[]],"1226":[[],[]],"1227":[[1288],[]],"1228":[[],[]],"1229":[[],[]],"1230":[[684],[]],"1231":[[],[]],"1232":[[],[]],"1233":[[],[]],"1234":[[],[]],"1235":[[],[]],"1236":[[],[]],"1237":[[],[]],"1238":[[1288],[]],"1239":[[],[]],"1240":[[0,5,227,373,401,795,874,990,1087,1254],[915]],"1241":[[208,278,459,531,616,688,728,753,758,958,1048,1197,1302],[868,886,898,958,1048,1210,1278,1286,1297]],"1242":[[],[]],"1243":[[],[]],"1244":[[],[]],"1245":[[],[]],"1246":[[],[]],"1247":[[],[607]],"1248":[[1347],[1347]],"1249":[[],[]],"1250":[[],[]],"1251":[[],[]],"1252":[[],[]],"1253":[[1195],[]],"1254":[[],[]],"1255":[[374],[]],"1256":[[],[]],"1257":[[],[]],"1258":[[],[301]],"1259":[[],[]],"1260":[[681],[]],"1261":[[],[]],"1262":[[],[]],"1263":[[336,747],[336,747]],"1264":[[],[]],"1265":[[31,68,168,351,514,703,814,1005,1011,1057,1177,1261,1339],[68,239,377,444,461,782,986,1057,1306]],"1266":[[],[]],"1267":[[24,276,364,404,448,730,895,1015,1232,1277],[24,258,364,404,448,895,1015,1232,1277]],"1268":[[],[]],"1269":[[],[]],"1270":[[],[]],"1271":[[],[]],"1272":[[],[]],"1273":[[1209],[]],"1274":[[29,47,58,160,289,331,380,518,610,873,913,1019,1353],[58,160,162,194,216,380,776,1154,1353]],"1275":[[],[]],"1276":[[],[]],"1277":[[],[]],"1278":[[],[]],"1279":[[548],[548]],"1280":[[409,726,790,793,826,933,1033,1149,1153,1222],[409,726,790,826,933,1033,1149,1153,1222]],"1281":[[],[]],"1282":[[],[277]],"1283":[[],[]],"1284":[[],[]],"1285":[[783,807,1016],[281,510,922,984,1003,1018,1022,1098,1217]],"1286":[[],[]],"1287":[[50],[50,237]],"1288":[[139,240,241,296,636,733,785,862,914,971,978,1238,1311],[88,240,534,630,666,960,997,1227,1238]],"1289":[[],[555]],"1290":[[],[668]],"1291":[[],[]],"1292":[[],[]],"1293":[[],[]],"1294":[[],[]],"1295":[[],[]],"1296":[[],[]],"1297":[[],[]],"1298":[[],[]],"1299":[[],[]],"1300":[[],[]],"1301":[[381],[]],"1302":[[],[]],"1303":[[1040],[]],"1304":[[],[]],"1305":[[],[]],"1306":[[],[]],"1307":[[],[]],"1308":[[50],[468]],"1309":[[],[]],"1310":[[],[]],"1311":[[],[]],"1312":[[],[]],"1313":[[],[]],"1314":[[],[]],"1315":[[],[]],"1316":[[142],[]],"1317":[[],[]],"1318":[[],[]],"1319":[[],[]],"1320":[[256],[]],"1321":[[336,1356],[]],"1322":[[18],[]],"1323":[[],[]],"1324":[[],[]],"1325":[[191],[191]],"1326":[[],[]],"1327":[[],[]],"1328":[[263,548],[]],"1329":[[],[]],"1330":[[],[]],"1331":[[],[]],"1332":[[],[]],"1333":[[],[]],"1334":[[],[]],"1335":[[],[]],"1336":[[1170],[1170]],"1337":[[221],[]],"1338":[[],[]],"1339":[[168],[168,514,1265]],"1340":[[],[]],"1341":[[],[102,206,297,354,582,1074,1344]],"1342":[[1206],[]],"1343":[[],[]],"1344":[[729],[]],"1345":[[],[]],"1346":[[],[]],"1347":[[80,107,189,497,774,987,1181,1206,1275,1352],[]],"1348":[[],[]],"1349":[[761],[]],"1350":[[157,221],[]],"1351":[[],[]],"1352":[[],[1347]],"1353":[[],[]],"1354":[[],[]],"1355":[[148,277,901,999],[]],"1356":[[],[]],"1357":[[133],[133]],"1358":[[],[]],"1359":[[],[]],"1360":[[],[102,206,297,354,419,1074,1341]],"1361":[[585],[584,585]],"1362":[[29,94,158,192,224,512,612,723,752,837,1034,1061,1236],[125,519,846,1000,1064]],"1363":[[],[]],"1364":[[],[]],"1365":[[],[354]],"1366":[[],[419,1341]],"1367":[[],[]],"1368":[[],[]],"1369":[[],[]]},"edges":[[151,281],[1288,630],[123,713],[357,651],[442,875],[1288,666],[950,1165],[169,191],[314,280],[384,790],[1146,1076],[63,1229],[1008,59],[364,1040],[415,368],[599,943],[338,121],[703,1265],[297,354],[1185,816],[590,341],[770,537],[1275,1347],[124,691],[191,452],[1366,419],[1219,894],[774,1181],[1013,151],[682,460],[795,1240],[156,121],[864,473],[99,81],[1041,892],[442,600],[681,1260],[142,79],[18,501],[1369,56],[240,1288],[205,364],[1342,856],[1033,1153],[464,624],[97,1059],[183,116],[191,694],[93,945],[1010,159],[557,442],[50,1020],[832,381],[821,717],[790,384],[324,585],[1140,1028],[977,247],[33,558],[151,922],[236,63],[50,876],[608,609],[1279,548],[982,707],[943,599],[454,142],[121,756],[374,707],[1225,842],[361,508],[336,1089],[50,732],[179,59],[412,410],[651,692],[124,272],[568,923],[366,1117],[726,1280],[746,1109],[59,179],[1137,585],[1155,755],[469,1065],[1076,611],[1016,151],[563,556],[364,81],[1084,816],[200,653],[1305,555],[609,1117],[1191,124],[695,1040],[1349,1092],[616,1241],[381,26],[842,1324],[256,1343],[550,249],[933,1033],[40,901],[90,264],[595,1074],[857,894],[256,296],[370,318],[139,1288],[1280,1033],[1215,495],[469,296],[460,742],[1078,755],[363,135],[431,907],[144,585],[177,124],[1170,1246],[824,609],[256,1320],[802,707],[754,959],[1288,1238],[364,624],[835,624],[103,589],[449,668],[118,977],[1162,460],[784,923],[391,354],[97,1039],[1197,1241],[336,1321],[821,841],[69,977],[65,598],[996,842],[1267,24],[689,133],[902,277],[1143,977],[325,121],[310,221],[296,323],[545,124],[85,548],[946,59],[1163,582],[1165,1266],[271,415],[298,103],[873,1274],[974,157],[221,414],[826,933],[805,56],[191,1325],[771,63],[754,419],[206,959],[135,490],[264,375],[350,415],[549,624],[1078,745],[1274,162],[867,790],[212,221],[442,763],[304,75],[12,1215],[119,29],[1289,555],[134,274],[386,867],[319,548],[1360,206],[856,264],[686,341],[1109,444],[1035,495],[1368,555],[914,1288],[878,282],[709,739],[1176,1028],[126,1092],[1045,50],[270,548],[121,196],[717,221],[151,447],[207,119],[318,481],[667,894],[206,419],[1267,364],[390,994],[969,707],[1188,745],[780,511],[440,442],[842,751],[851,1245],[546,609],[1274,1019],[1352,1347],[491,264],[1025,314],[13,231],[221,296],[704,264],[293,135],[548,1328],[1267,1015],[361,1093],[1027,396],[1003,151],[133,1351],[389,1277],[774,1347],[741,1170],[193,318],[651,495],[987,1347],[726,409],[314,315],[494,282],[1170,565],[894,667],[1009,59],[1291,977],[885,1192],[376,3],[866,684],[18,29],[530,735],[984,151],[122,415],[36,83],[264,90],[215,314],[354,658],[917,735],[1074,453],[1360,1341],[1220,135],[1131,206],[63,73],[332,81],[747,1263],[431,1106],[877,555],[1173,59],[1288,534],[935,1170],[567,923],[281,151],[372,684],[436,848],[1123,323],[346,1040],[1181,1347],[667,717],[628,609],[964,415],[831,151],[496,81],[262,668],[423,585],[419,206],[553,1109],[1293,361],[1263,747],[1295,816],[851,1068],[482,1085],[313,81],[899,550],[81,332],[63,809],[684,927],[977,246],[1010,1097],[610,160],[68,514],[876,50],[50,237],[520,940],[384,1165],[82,943],[59,322],[24,1267],[38,119],[56,167],[990,1240],[580,1076],[572,318],[201,1165],[460,522],[333,152],[1232,1267],[331,1274],[1267,730],[403,396],[336,306],[318,29],[490,135],[624,364],[1165,539],[434,469],[119,228],[892,789],[11,1040],[943,117],[29,191],[683,306],[350,771],[842,708],[44,170],[89,550],[119,84],[754,595],[933,826],[587,1092],[221,626],[1280,790],[940,1216],[41,21],[447,151],[298,1074],[135,293],[295,282],[206,582],[1274,194],[142,454],[256,1342],[555,772],[36,27],[514,1265],[465,469],[97,1205],[150,314],[168,1265],[1215,1312],[1234,13],[1290,668],[499,318],[1071,135],[773,707],[1244,63],[142,166],[1326,361],[318,657],[1361,584],[336,296],[1260,681],[206,595],[1285,1003],[1209,1273],[437,119],[894,1118],[1280,1153],[119,38],[943,1239],[381,303],[419,595],[603,1170],[1336,1170],[345,1140],[3,128],[200,822],[296,381],[157,860],[1181,774],[423,421],[745,621],[830,1074],[1024,939],[1130,957],[381,424],[1117,609],[483,63],[442,1194],[74,947],[844,191],[754,297],[605,354],[759,3],[135,813],[933,793],[221,1002],[975,381],[165,18],[13,564],[134,296],[1211,923],[884,528],[544,1097],[105,647],[507,1215],[103,457],[124,251],[442,677],[1300,442],[1055,940],[221,1123],[220,75],[112,133],[119,1075],[474,894],[462,282],[1288,1227],[0,1240],[1241,886],[998,1165],[74,142],[206,1344],[249,668],[823,940],[1337,221],[10,651],[651,10],[479,721],[427,36],[402,617],[29,1195],[1308,50],[191,290],[419,297],[119,1088],[887,142],[1115,940],[1195,29],[213,314],[135,623],[144,479],[707,705],[354,1341],[1177,1265],[1273,744],[1276,75],[28,124],[853,121],[774,731],[221,1113],[170,473],[707,561],[296,469],[1074,354],[1066,121],[142,905],[1076,580],[1273,191],[352,894],[124,1036],[195,13],[1110,923],[977,170],[50,1208],[874,1240],[284,63],[745,421],[1028,889],[336,747],[550,627],[816,72],[157,781],[547,558],[392,684],[263,390],[993,415],[52,206],[415,29],[903,341],[684,828],[727,381],[699,282],[1128,1219],[259,1215],[505,453],[320,816],[1362,519],[790,585],[826,1033],[1069,940],[480,396],[833,892],[456,151],[137,142],[1325,191],[609,546],[548,270],[1180,892],[1170,1336],[894,535],[550,725],[747,336],[933,1280],[415,271],[1200,1215],[1334,1215],[420,206],[541,1170],[651,484],[647,105],[650,668],[1356,336],[1092,635],[41,66],[63,579],[354,297],[745,1085],[386,100],[1209,1076],[733,329],[894,283],[1118,894],[542,469],[123,894],[176,3],[267,121],[680,668],[550,967],[64,170],[916,121],[364,282],[50,766],[1032,1092],[87,684],[103,1186],[1028,1121],[1285,783],[1274,216],[296,943],[1241,1085],[1280,933],[1104,707],[687,684],[1285,410],[335,381],[368,415],[512,1362],[351,1265],[851,648],[1265,782],[3,438],[235,415],[801,1092],[626,157],[121,1333],[845,460],[957,521],[133,260],[133,934],[411,124],[913,1274],[842,576],[469,739],[540,1028],[693,75],[310,157],[18,165],[1215,794],[413,1109],[762,439],[13,321],[67,63],[532,651],[808,555],[665,97],[420,595],[923,249],[1011,1265],[36,340],[892,670],[212,157],[1308,468],[830,206],[728,1241],[926,668],[29,157],[132,658],[134,210],[651,1223],[30,381],[1224,892],[381,86],[1121,1028],[431,581],[957,102],[412,1242],[45,1040],[1092,592],[758,1241],[256,994],[1355,148],[890,314],[152,119],[29,314],[277,1282],[647,1001],[318,8],[577,1165],[172,442],[256,850],[119,207],[1288,997],[1119,816],[1020,50],[463,282],[658,457],[1281,585],[182,119],[1364,1028],[336,1080],[881,651],[68,1265],[1082,3],[1248,1347],[282,62],[525,314],[851,893],[1298,121],[141,617],[199,558],[1274,29],[420,297],[1241,898],[13,962],[1028,296],[121,495],[191,819],[793,1153],[761,1349],[535,894],[163,119],[366,1085],[40,277],[697,318],[862,1288],[1163,53],[678,1207],[1327,341],[883,264],[1081,923],[867,585],[97,29],[764,609],[183,218],[1028,1176],[221,330],[601,816],[585,1137],[939,1140],[736,1040],[466,133],[1128,747],[221,860],[411,346],[1354,415],[605,297],[636,284],[1088,939],[272,124],[585,584],[234,277],[1241,1297],[618,617],[745,721],[1350,157],[785,1288],[804,892],[3,1023],[263,1328],[13,170],[1153,933],[558,458],[901,1355],[524,56],[132,206],[897,1092],[1321,336],[1208,50],[77,684],[412,790],[826,1153],[710,75],[1267,895],[51,1076],[681,1329],[1265,68],[1092,634],[729,582],[1201,1215],[200,238],[849,418],[1089,336],[142,1316],[995,63],[548,426],[1259,1192],[1133,707],[1280,726],[379,361],[613,119],[296,183],[1195,358],[768,816],[296,1086],[133,305],[1109,700],[1010,1252],[191,920],[118,441],[439,762],[664,206],[261,81],[121,861],[224,1362],[56,1369],[1062,624],[1033,826],[296,75],[945,75],[1059,97],[124,606],[1274,1154],[992,681],[442,394],[275,1040],[16,142],[1050,133],[367,894],[722,1207],[1285,1204],[1149,1280],[1079,1215],[585,829],[1241,868],[50,1308],[498,415],[361,675],[107,121],[1265,444],[636,1288],[721,609],[81,248],[296,173],[415,502],[310,974],[426,548],[256,774],[249,735],[1171,256],[721,56],[47,1274],[1144,684],[1339,514],[525,526],[18,1332],[729,1344],[361,1326],[624,1062],[326,1076],[754,354],[1331,1040],[819,191],[322,59],[729,297],[585,1192],[828,684],[254,418],[621,620],[623,135],[460,523],[842,588],[1058,63],[1364,520],[548,226],[2,318],[970,135],[560,1140],[745,511],[532,892],[876,473],[793,933],[386,200],[249,460],[1303,1040],[1010,558],[1044,142],[1043,97],[1040,1340],[609,479],[637,1215],[206,354],[684,1147],[596,396],[18,1322],[790,410],[115,617],[419,354],[977,273],[423,324],[369,124],[1360,419],[1365,354],[249,473],[1024,469],[1285,510],[121,818],[760,396],[957,1053],[1092,869],[560,191],[1361,585],[609,721],[1214,157],[381,219],[854,668],[757,735],[526,314],[1195,472],[14,282],[255,345],[71,444],[91,651],[707,654],[871,842],[1215,652],[894,108],[81,313],[200,679],[324,745],[36,427],[469,1248],[1274,1353],[1126,206],[191,337],[1165,399],[439,444],[892,649],[1236,1362],[1288,240],[1010,790],[942,735],[1330,651],[1076,326],[142,422],[419,959],[192,1362],[790,1280],[851,738],[469,407],[632,550],[1190,469],[36,296],[9,50],[469,1346],[585,511],[380,1274],[781,157],[418,254],[979,550],[977,855],[1113,221],[1181,1030],[180,282],[850,256],[790,354],[894,857],[1366,1341],[13,25],[318,252],[114,336],[1033,1280],[892,1012],[943,340],[294,977],[1057,1265],[32,977],[191,821],[552,1092],[745,324],[1341,206],[17,296],[941,415],[431,393],[151,1013],[18,749],[296,1288],[1247,607],[1076,51],[790,511],[1261,1265],[119,163],[892,495],[203,13],[75,93],[1285,984],[1241,1286],[617,296],[473,511],[243,314],[968,81],[1282,277],[1270,977],[316,75],[361,455],[253,135],[29,18],[1033,1149],[56,609],[1192,1142],[1206,1342],[13,15],[745,867],[1163,297],[98,647],[142,16],[894,29],[3,495],[103,582],[548,29],[761,1076],[612,1362],[364,473],[981,707],[151,1003],[142,137],[78,381],[200,1310],[119,153],[191,29],[459,1241],[1028,229],[936,3],[1076,1209],[755,745],[928,816],[608,546],[107,1347],[436,1028],[174,1028],[263,548],[913,693],[107,709],[1028,265],[1341,582],[63,639],[448,1267],[550,1135],[562,206],[1109,604],[807,1285],[495,790],[1076,1101],[55,1192],[297,582],[731,774],[227,1240],[1287,237],[410,867],[431,661],[473,249],[978,1288],[137,300],[513,142],[296,473],[297,1341],[791,415],[1092,492],[867,410],[1109,1255],[1302,1241],[277,953],[651,1051],[301,264],[418,849],[793,726],[1280,1222],[551,555],[318,353],[473,864],[94,1362],[471,940],[1347,1248],[1175,647],[918,842],[895,1267],[200,891],[585,324],[734,1170],[883,884],[1265,986],[1030,674],[29,1274],[999,277],[1367,444],[817,157],[142,513],[183,285],[1274,518],[34,162],[133,1187],[1014,707],[63,76],[103,1344],[189,1347],[410,412],[1280,826],[412,867],[611,1076],[1360,297],[256,619],[103,297],[901,277],[50,1045],[223,707],[1256,361],[277,40],[1345,555],[420,354],[595,206],[98,977],[1195,1253],[1017,609],[1341,1344],[1031,135],[277,161],[1342,256],[681,22],[1021,170],[787,3],[381,1301],[1341,297],[949,410],[1338,142],[50,1287],[386,598],[423,745],[433,121],[198,892],[160,1274],[620,621],[1222,726],[660,56],[1097,57],[1357,133],[698,842],[1178,396],[52,959],[563,617],[481,318],[123,610],[1090,548],[473,170],[1090,404],[29,1362],[1280,793],[1150,1092],[1241,1210],[672,681],[1170,1186],[645,318],[135,296],[361,379],[336,731],[1287,50],[1265,377],[1205,97],[420,959],[790,412],[851,1182],[1339,1265],[985,624],[894,97],[174,265],[1241,958],[615,1170],[453,354],[266,119],[1299,1085],[957,790],[1116,1192],[1040,416],[1311,1288],[788,460],[306,191],[892,517],[402,244],[820,3],[770,1085],[282,364],[70,939],[277,1152],[154,444],[1015,1267],[1277,1267],[264,724],[151,783],[733,1288],[1076,495],[806,1165],[151,410],[1138,555],[157,310],[1264,1076],[417,157],[1265,1306],[1125,63],[1231,81],[298,959],[142,74],[200,573],[96,1010],[624,1129],[712,684],[1238,1288],[624,720],[282,462],[894,352],[1076,1146],[1267,448],[97,1319],[858,923],[506,1109],[221,717],[1087,1240],[585,621],[957,1130],[279,923],[453,959],[912,341],[157,817],[124,411],[1165,149],[951,1092],[977,98],[777,1092],[469,939],[947,191],[976,892],[1215,1174],[298,419],[375,114],[1010,396],[364,1267],[421,755],[884,894],[157,974],[1202,157],[1153,826],[135,1071],[415,1354],[574,444],[191,185],[135,253],[1165,656],[729,354],[1267,258],[453,419],[97,1309],[278,1241],[790,598],[296,63],[1288,88],[526,525],[1355,901],[753,1241],[442,1056],[225,1207],[609,824],[1073,550],[669,609],[469,255],[555,444],[548,319],[226,1208],[62,282],[933,1149],[1165,489],[354,1213],[421,745],[1183,277],[677,442],[1254,1240],[617,131],[1167,943],[1280,1149],[159,1010],[842,249],[972,853],[256,1171],[1028,375],[965,850],[296,197],[93,246],[659,923],[816,232],[622,892],[390,469],[415,791],[1241,1278],[1039,97],[361,1085],[183,441],[1040,736],[1153,793],[940,1323],[157,797],[647,432],[514,168],[200,386],[583,1170],[779,816],[800,381],[136,221],[468,1076],[49,418],[473,745],[607,974],[550,1114],[318,499],[867,412],[84,152],[92,681],[684,1230],[414,323],[647,1168],[1165,865],[1228,396],[721,479],[838,735],[75,304],[63,1004],[620,921],[1206,264],[1063,444],[1028,486],[739,469],[1122,121],[754,103],[288,1207],[980,940],[548,263],[354,1072],[183,516],[894,528],[1012,892],[1171,1065],[1348,469],[1112,341],[158,1362],[245,347],[282,494],[75,955],[249,991],[745,1078],[395,816],[715,3],[584,423],[748,940],[361,1317],[191,348],[1170,1077],[769,1264],[624,909],[745,790],[1028,1258],[298,595],[206,103],[292,63],[851,435],[409,1222],[684,1161],[751,842],[419,103],[1307,651],[109,63],[896,442],[509,1165],[825,647],[617,618],[1149,1153],[1101,1076],[809,1313],[717,821],[681,1313],[1215,1363],[337,191],[425,1207],[1280,409],[200,42],[251,124],[142,217],[1285,1018],[3,925],[956,550],[297,505],[1163,354],[566,135],[493,151],[780,473],[550,1359],[621,745],[500,684],[1005,1265],[410,790],[151,1204],[1353,1274],[1198,842],[75,693],[730,1267],[852,735],[1074,582],[614,1092],[291,1076],[911,3],[140,943],[298,297],[31,1265],[725,550],[743,684],[792,460],[119,740],[1074,1341],[469,709],[477,1207],[1184,282],[63,1226],[717,667],[716,442],[681,750],[1034,1362],[249,1092],[829,584],[282,222],[221,212],[469,48],[1066,38],[723,1362],[943,233],[1192,1166],[257,314],[469,542],[354,103],[409,793],[50,1269],[157,312],[415,607],[318,1169],[1102,1165],[681,992],[1267,1232],[1067,124],[922,151],[994,256],[469,434],[939,469],[1218,558],[816,663],[594,550],[81,968],[228,84],[133,112],[989,442],[1222,793],[1195,839],[460,327],[415,993],[958,1241],[816,1157],[558,1158],[1127,3],[1360,354],[1080,336],[151,510],[1274,58],[1285,445],[754,1074],[684,866],[1272,133],[724,264],[575,550],[1128,1028],[944,1207],[1241,1048],[56,479],[683,3],[1360,102],[548,1090],[222,282],[371,1165],[41,356],[221,323],[297,53],[191,560],[1170,615],[1341,354],[674,119],[943,164],[633,1170],[1285,867],[673,977],[1267,404],[892,872],[97,143],[314,257],[1164,842],[796,940],[1285,1217],[793,1280],[183,188],[1285,988],[56,721],[684,61],[1362,125],[1341,102],[3,1160],[558,1233],[13,307],[1362,1064],[1217,151],[419,1074],[810,816],[50,948],[81,261],[359,651],[684,1085],[469,931],[484,651],[296,1125],[208,1241],[851,444],[510,151],[431,495],[940,638],[550,632],[621,921],[1028,1159],[336,114],[418,1007],[793,1149],[145,668],[1149,933],[1165,383],[175,318],[1120,460],[786,1109],[142,1044],[221,1337],[418,719],[578,442],[75,316],[266,850],[1140,560],[1195,904],[409,1280],[268,221],[297,959],[336,1030],[97,110],[151,984],[1040,365],[965,191],[431,629],[1366,206],[1285,281],[1156,396],[836,943],[764,546],[442,495],[29,97],[221,1350],[1288,960],[894,1335],[826,1280],[1222,1280],[362,13],[696,1170],[328,923],[646,940],[41,1095],[142,769],[1189,550],[418,444],[63,67],[644,341],[988,151],[460,706],[799,135],[133,311],[442,737],[297,419],[497,1347],[387,1215],[37,50],[790,1074],[745,1188],[221,136],[1018,151],[354,1074],[410,151],[286,381],[882,555],[1155,421],[977,155],[3,178],[973,121],[264,856],[1354,1124],[872,892],[264,1121],[148,1355],[595,354],[1134,977],[927,684],[977,1179],[1240,915],[1267,1277],[29,473],[364,277],[847,282],[859,256],[731,336],[1285,922],[1170,935],[752,1362],[394,1208],[570,647],[75,296],[308,647],[229,1028],[783,1285],[718,1076],[318,697],[242,558],[529,651],[277,924],[1028,972],[1204,151],[250,943],[1019,1274],[548,111],[548,1279],[1111,81],[793,409],[619,256],[485,558],[134,709],[124,170],[548,906],[296,133],[1207,170],[81,1111],[364,1170],[550,543],[778,550],[415,498],[113,133],[1203,550],[29,548],[514,68],[595,959],[671,460],[1008,45],[81,329],[813,135],[206,589],[790,151],[173,1086],[249,816],[955,75],[475,341],[46,264],[803,1109],[1249,558],[398,157],[418,1304],[1148,97],[119,333],[1136,617],[937,142],[1033,933],[1212,81],[754,206],[429,495],[1040,11],[1170,349],[289,1274],[640,943],[1366,297],[418,378],[848,191],[1199,943],[1100,555],[52,1074],[296,617],[894,343],[1108,940],[851,1284],[142,186],[315,257],[221,744],[1222,409],[1026,354],[442,1237],[1274,47],[685,735],[264,296],[237,50],[135,1314],[1347,296],[1126,297],[23,206],[297,595],[318,389],[397,1207],[309,340],[1294,555],[416,1040],[5,1240],[837,1362],[300,191],[421,1155],[336,1196],[591,668],[1355,277],[1103,816],[405,923],[1165,382],[584,745],[1285,447],[908,460],[265,1028],[226,548],[249,940],[1362,29],[152,333],[1076,718],[1163,457],[183,586],[277,364],[431,422],[527,624],[609,56],[373,1240],[585,867],[1215,625],[585,1361],[1285,1098],[1040,364],[840,684],[977,344],[1010,341],[681,202],[1074,505],[1040,1303],[121,1262],[744,221],[1061,1362],[103,1213],[767,735],[450,1028],[971,1288],[124,369],[457,658],[624,835],[355,647],[790,867],[206,1341],[133,1357],[173,117],[1094,842],[681,444],[41,721],[943,35],[157,29],[56,880],[384,1240],[721,745],[361,1256],[1192,101],[870,50],[1317,361],[1083,1097],[318,1151],[360,473],[431,533],[790,206],[957,54],[1196,336],[932,555],[1097,888],[41,204],[664,103],[298,354],[400,1076],[133,961],[467,1215],[521,957],[745,585],[1315,558],[1085,770],[153,152],[1085,361],[1098,151],[121,843],[142,408],[97,894],[151,456],[191,120],[277,1355],[1029,56],[1251,923],[945,93],[478,707],[61,684],[1016,1285],[863,1192],[50,37],[518,1274],[127,894],[631,842],[1054,121],[1149,1033],[707,571],[3,1358],[850,965],[309,647],[867,151],[1042,3],[277,20],[711,1215],[1192,585],[537,770],[1258,301],[171,1207],[647,4],[103,1072],[963,469],[1215,690],[1274,776],[406,1109],[59,364],[183,1037],[60,63],[143,97],[55,1116],[1285,790],[131,617],[556,617],[1221,396],[470,842],[830,102],[323,414],[894,123],[1074,53],[827,707],[943,244],[1292,1215],[29,318],[1274,380],[81,99],[374,1255],[209,550],[538,460],[81,364],[1356,1321],[597,1040],[883,85],[1076,400],[1048,1241],[607,415],[249,707],[4,647],[595,297],[938,816],[1362,1000],[469,602],[3,952],[930,668],[385,50],[647,1139],[29,43],[1265,514],[957,132],[299,1215],[191,1124],[257,315],[721,41],[431,1105],[642,651],[732,50],[1235,1165],[106,1165],[451,940],[318,676],[124,545],[132,1074],[347,245],[58,1274],[528,894],[1285,1022],[264,704],[90,1342],[59,946],[296,135],[415,235],[550,954],[401,1240],[345,256],[423,584],[388,892],[142,342],[569,558],[621,834],[423,1078],[1006,1170],[943,476],[133,113],[1074,959],[647,334],[814,1265],[296,256],[107,469],[658,1246],[184,460],[999,901],[504,550],[1265,1057],[148,277],[15,13],[1030,336],[119,70],[1223,651],[1362,846],[1265,239],[1193,479],[381,335],[41,7],[157,1350],[1215,503],[550,1052],[664,1074],[745,473],[157,339],[558,1257],[1074,419],[605,206],[1271,555],[133,247],[1346,469],[13,1234],[894,983],[132,102],[339,86],[151,1018],[906,548],[790,745],[121,129],[1296,59],[1091,444],[39,59],[790,1010],[1046,558],[1265,1011],[43,29],[457,1246],[966,943],[1170,364],[750,681],[1060,498],[713,1028],[931,469],[354,457],[1243,735],[774,256],[1206,1347],[297,453],[1141,314],[688,1241],[740,119],[381,446],[330,221],[386,790],[190,97],[860,157],[282,180],[181,277],[1128,731],[745,584],[1268,396],[662,851],[842,1047],[789,892],[211,277],[647,170],[841,264],[617,556],[241,1288],[142,937],[1049,558],[1339,168],[3,104],[1172,894],[900,206],[726,1222],[811,277],[36,775],[559,816],[879,3],[707,714],[681,1107],[168,1339],[63,765],[1274,160],[347,444],[783,151],[508,361],[1151,318],[957,187],[430,558],[312,157],[487,1092],[230,124],[130,940],[780,1085],[1140,345],[1030,1196],[264,265],[50,1096],[80,1347],[147,1028],[1265,461],[364,59],[151,445],[554,341],[1285,151],[381,269],[1153,1280],[19,1085],[558,1250],[617,402],[1,133],[415,941],[1215,702],[151,831],[183,146],[418,49],[274,264],[1149,793],[95,707],[812,842],[151,867],[929,609],[940,655],[437,821],[1318,341],[1002,221],[317,347],[460,1070],[336,1263],[610,1274],[138,381],[151,1217],[151,988],[133,302],[1153,1149],[210,256],[121,593],[1145,1028],[296,36],[1040,45],[157,515],[595,103],[1074,595],[221,536],[315,314],[999,1355],[594,632],[428,191],[1060,59],[1360,1074],[940,488],[18,701],[1040,346],[103,1074],[816,601],[41,1099],[214,1170],[726,793],[142,364],[1132,923],[404,1267],[276,1267],[1247,415],[119,1283],[585,790],[155,977],[354,1186],[38,1066],[643,651],[1129,624],[418,798],[641,1215],[119,910],[6,624],[919,442],[34,314],[815,842],[894,1172],[287,314],[1038,133],[1341,1074],[443,1092],[867,745],[1263,336],[531,1241],[342,142],[93,75],[135,566],[168,514]]};
+
+const N = DATA.nodes.length;
+const CHARLIE = DATA.charlieIdx;
+
+// Initialize positions in a Fibonacci sphere/disc layout
+const px = new Float32Array(N);
+const py = new Float32Array(N);
+const vx = new Float32Array(N);
+const vy = new Float32Array(N);
+
+for (let i = 0; i < N; i++) {
+  const angle = i * 2.399963229728653;
+  const r = Math.sqrt(i / N) * 520;
+  px[i] = Math.cos(angle) * r;
+  py[i] = Math.sin(angle) * r;
+}
+px[CHARLIE] = 0;
+py[CHARLIE] = 0;
+
+// Build adjacency for fast neighbor highlighting
+const adj = Array.from({length: N}, () => []);
+for (const [u, v] of DATA.edges) {
+  adj[u].push(v);
+  adj[v].push(u);
+}
+
+// UI Stats
+document.getElementById("statNodes").textContent = N.toLocaleString();
+document.getElementById("statEdges").textContent = DATA.edges.length.toLocaleString();
+
+// File Explorer
+const fileListEl = document.getElementById("fileList");
+const searchInput = document.getElementById("searchInput");
+const fileCountLabel = document.getElementById("fileCountLabel");
+let selectedIdx = CHARLIE;
+let hoveredIdx = -1;
+let highlightNeighbors = false;
+
+// Sort indices with charlie first or alphabetical
+const sortedIndices = Array.from({length: N}, (_, i) => i)
+  .sort((a, b) => DATA.nodes[a].localeCompare(DATA.nodes[b]));
+
+function renderFileList(filter = "") {
+  const q = filter.trim().toLowerCase();
+  const matches = q ? sortedIndices.filter(i => DATA.nodes[i].toLowerCase().includes(q)) : sortedIndices;
+  fileCountLabel.textContent = matches.length;
+  const frag = document.createDocumentFragment();
+  const limit = Math.min(matches.length, 400);
+  for (let k = 0; k < limit; k++) {
+    const i = matches[k];
+    const div = document.createElement("div");
+    div.className = "file-item" + (i === selectedIdx ? " active" : "") + (i === CHARLIE ? " charlie" : "");
+    div.textContent = DATA.nodes[i];
+    const span = document.createElement("span");
+    span.className = "file-deg";
+    span.textContent = DATA.deg[i];
+    div.appendChild(span);
+    div.onclick = () => selectNode(i, true);
+    frag.appendChild(div);
+  }
+  if (matches.length > limit) {
+    const more = document.createElement("div");
+    more.className = "file-item";
+    more.style.fontStyle = "italic";
+    more.textContent = `+ ${matches.length - limit} more (refine search)`;
+    frag.appendChild(more);
+  }
+  fileListEl.innerHTML = "";
+  fileListEl.appendChild(frag);
+}
+
+function renderInspector(idx) {
+  const name = DATA.nodes[idx];
+  document.getElementById("inspectorTitle").textContent = name + ".md";
+  const [followers, following] = DATA.notes[String(idx)] || [[], []];
+  const body = document.getElementById("inspectorBody");
+
+  const makeChips = (arr) => {
+    if (!arr.length) return `<div class="empty-note">_none_</div>`;
+    return `<div class="link-chips">` + arr.map(t =>
+      `<span class="wikilink" data-idx="${t}">[[${DATA.nodes[t]}]]</span>`
+    ).join("") + `</div>`;
+  };
+
+  let notice = "";
+  if (idx === CHARLIE) {
+    notice = `<div class="notice-box">Filtered vault view: all external connections to <strong>charli3w0f6</strong> from other notes were removed; only the 5 connections in her own note are retained.</div>`;
+  }
+
+  body.innerHTML = `
+    <div class="md-h1">${name}</div>
+    <div class="md-h2">followers (${followers.length})</div>
+    ${makeChips(followers)}
+    <div class="md-h2">following (${following.length})</div>
+    ${makeChips(following)}
+    ${notice}
+  `;
+
+  body.querySelectorAll(".wikilink").forEach(el => {
+    el.onclick = () => selectNode(Number(el.dataset.idx), true);
+  });
+}
+
+function selectNode(idx, panTo = false) {
+  selectedIdx = idx;
+  renderInspector(idx);
+  renderFileList(searchInput.value);
+  if (panTo) {
+    camX = -px[idx];
+    camY = -py[idx];
+  }
+}
+
+searchInput.addEventListener("input", () => renderFileList(searchInput.value));
+
+// Canvas & Camera
+const canvas = document.getElementById("graphCanvas");
+const ctx = canvas.getContext("2d");
+let width = 0, height = 0, dpr = 1;
+let camX = 0, camY = 0, zoom = 0.72;
+let simRunning = true;
+let simAlpha = 1.0;
+
+function resize() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  dpr = window.devicePixelRatio || 1;
+  width = rect.width;
+  height = rect.height;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+// Controls
+const repSlider = document.getElementById("repSlider");
+const distSlider = document.getElementById("distSlider");
+const lblSlider = document.getElementById("lblSlider");
+repSlider.oninput = () => { document.getElementById("repVal").textContent = "-" + repSlider.value; simAlpha = Math.max(simAlpha, 0.35); };
+distSlider.oninput = () => { document.getElementById("distVal").textContent = distSlider.value; simAlpha = Math.max(simAlpha, 0.35); };
+lblSlider.oninput = () => { document.getElementById("lblVal").textContent = "Zoom " + (lblSlider.value / 10).toFixed(1) + "x+"; };
+
+document.getElementById("btnSim").onclick = (e) => {
+  simRunning = !simRunning;
+  e.target.textContent = simRunning ? "Pause Sim" : "Resume Sim";
+  e.target.classList.toggle("active", simRunning);
+  if (simRunning) simAlpha = Math.max(simAlpha, 0.4);
+};
+document.getElementById("btnReset").onclick = () => { camX = 0; camY = 0; zoom = 0.72; };
+document.getElementById("btnCharlie").onclick = () => { selectNode(CHARLIE, true); zoom = 1.25; };
+document.getElementById("btnNeighbors").onclick = (e) => {
+  highlightNeighbors = !highlightNeighbors;
+  e.target.classList.toggle("active", highlightNeighbors);
+};
+
+// Pan & Zoom
+let draggingNode = -1;
+let isPanning = false;
+let lastMouseX = 0, lastMouseY = 0;
+const tooltip = document.getElementById("tooltip");
+
+function screenToWorld(sx, sy) {
+  return {
+    x: (sx - width / 2) / zoom - camX,
+    y: (sy - height / 2) / zoom - camY
+  };
+}
+
+function findNodeAt(sx, sy) {
+  const w = screenToWorld(sx, sy);
+  const hitR = Math.max(7, 10 / zoom);
+  let best = -1, bestD2 = hitR * hitR;
+  for (let i = 0; i < N; i++) {
+    const dx = px[i] - w.x;
+    const dy = py[i] - w.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < bestD2) { bestD2 = d2; best = i; }
+  }
+  return best;
+}
+
+canvas.addEventListener("mousedown", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+  const hit = findNodeAt(sx, sy);
+  if (hit !== -1) {
+    draggingNode = hit;
+    selectNode(hit, false);
+  } else {
+    isPanning = true;
+  }
+  lastMouseX = sx;
+  lastMouseY = sy;
+});
+
+canvas.addEventListener("mousemove", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+  if (draggingNode !== -1) {
+    const w = screenToWorld(sx, sy);
+    px[draggingNode] = w.x;
+    py[draggingNode] = w.y;
+    vx[draggingNode] = 0;
+    vy[draggingNode] = 0;
+    return;
+  }
+  if (isPanning) {
+    camX += (sx - lastMouseX) / zoom;
+    camY += (sy - lastMouseY) / zoom;
+    lastMouseX = sx;
+    lastMouseY = sy;
+    return;
+  }
+  const hit = findNodeAt(sx, sy);
+  hoveredIdx = hit;
+  if (hit !== -1) {
+    tooltip.style.display = "block";
+    tooltip.style.left = (sx + 14) + "px";
+    tooltip.style.top = (sy + 14) + "px";
+    tooltip.textContent = `${DATA.nodes[hit]} (${DATA.deg[hit]})`;
+  } else {
+    tooltip.style.display = "none";
+  }
+});
+
+window.addEventListener("mouseup", () => {
+  draggingNode = -1;
+  isPanning = false;
+});
+
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.12 : 0.89;
+  zoom = Math.max(0.12, Math.min(6.0, zoom * factor));
+}, { passive: false });
+
+// Lightweight Force-Directed Step (grid-accelerated repulsion for 1,370 nodes)
+function stepSimulation() {
+  if (!simRunning || simAlpha < 0.005) return;
+
+  const rep = Number(repSlider.value) * 1.4;
+  const targetDist = Number(distSlider.value);
+  const cellSize = 90;
+  const grid = new Map();
+
+  for (let i = 0; i < N; i++) {
+    const cx = Math.floor(px[i] / cellSize);
+    const cy = Math.floor(py[i] / cellSize);
+    const key = (cx << 16) ^ (cy & 0xffff);
+    let bucket = grid.get(key);
+    if (!bucket) { bucket = []; grid.set(key, bucket); }
+    bucket.push(i);
+  }
+
+  // Local spatial repulsion
+  for (let i = 0; i < N; i++) {
+    const cx = Math.floor(px[i] / cellSize);
+    const cy = Math.floor(py[i] / cellSize);
+    let fx = 0, fy = 0;
+    for (let dxC = -1; dxC <= 1; dxC++) {
+      for (let dyC = -1; dyC <= 1; dyC++) {
+        const key = ((cx + dxC) << 16) ^ ((cy + dyC) & 0xffff);
+        const bucket = grid.get(key);
+        if (!bucket) continue;
+        for (let k = 0; k < bucket.length; k++) {
+          const j = bucket[k];
+          if (i === j) continue;
+          const dx = px[i] - px[j];
+          const dy = py[i] - py[j];
+          const d2 = dx * dx + dy * dy + 12;
+          if (d2 < cellSize * cellSize * 2.2) {
+            const invD = 1 / Math.sqrt(d2);
+            const f = (rep / d2) * simAlpha;
+            fx += dx * invD * f;
+            fy += dy * invD * f;
+          }
+        }
+      }
+    }
+    vx[i] = (vx[i] + fx) * 0.84;
+    vy[i] = (vy[i] + fy) * 0.84;
+  }
+
+  // Spring attraction along edges
+  const edges = DATA.edges;
+  const kSpring = 0.018 * simAlpha;
+  for (let e = 0; e < edges.length; e++) {
+    const u = edges[e][0], v = edges[e][1];
+    const dx = px[v] - px[u];
+    const dy = py[v] - py[u];
+    const dist = Math.sqrt(dx * dx + dy * dy) + 0.01;
+    const diff = (dist - targetDist) / dist * kSpring;
+    const fx = dx * diff;
+    const fy = dy * diff;
+    vx[u] += fx; vy[u] += fy;
+    vx[v] -= fx; vy[v] -= fy;
+  }
+
+  // Mild center gravity & integrate
+  for (let i = 0; i < N; i++) {
+    if (i === draggingNode) continue;
+    vx[i] -= px[i] * 0.0012 * simAlpha;
+    vy[i] -= py[i] * 0.0012 * simAlpha;
+    px[i] += vx[i];
+    py[i] += vy[i];
+  }
+  simAlpha *= 0.994;
+}
+
+function draw() {
+  stepSimulation();
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+  ctx.scale(zoom, zoom);
+  ctx.translate(camX, camY);
+
+  const neighborSet = new Set();
+  if (highlightNeighbors || hoveredIdx !== -1) {
+    const focus = hoveredIdx !== -1 ? hoveredIdx : selectedIdx;
+    neighborSet.add(focus);
+    for (const nb of adj[focus]) neighborSet.add(nb);
+  }
+
+  // Edges
+  ctx.lineWidth = Math.max(0.35, 0.8 / zoom);
+  ctx.strokeStyle = "rgba(142, 146, 151, 0.16)";
+  ctx.beginPath();
+  const edges = DATA.edges;
+  for (let e = 0; e < edges.length; e++) {
+    const u = edges[e][0], v = edges[e][1];
+    if (highlightNeighbors && !(neighborSet.has(u) && neighborSet.has(v))) continue;
+    ctx.moveTo(px[u], py[u]);
+    ctx.lineTo(px[v], py[v]);
+  }
+  ctx.stroke();
+
+  // Highlighted edges around selected/hovered node
+  const activeFocus = hoveredIdx !== -1 ? hoveredIdx : selectedIdx;
+  ctx.lineWidth = Math.max(1.2, 1.8 / zoom);
+  ctx.strokeStyle = "rgba(164, 150, 255, 0.72)";
+  ctx.beginPath();
+  for (const nb of adj[activeFocus]) {
+    ctx.moveTo(px[activeFocus], py[activeFocus]);
+    ctx.lineTo(px[nb], py[nb]);
+  }
+  ctx.stroke();
+
+  // Nodes
+  const lblThreshold = Number(lblSlider.value) / 10;
+  for (let i = 0; i < N; i++) {
+    const deg = DATA.deg[i];
+    const r = i === CHARLIE ? 8.5 : Math.min(9.5, 2.2 + Math.sqrt(deg) * 0.45);
+    let color = "#8e9297";
+    if (i === CHARLIE) color = "#e06c75";
+    else if (deg >= 22) color = "#7f6df2";
+
+    if (highlightNeighbors && !neighborSet.has(i)) {
+      ctx.globalAlpha = 0.18;
+    } else {
+      ctx.globalAlpha = 1.0;
+    }
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(px[i], py[i], r, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (i === selectedIdx || i === hoveredIdx) {
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2 / zoom;
+      ctx.stroke();
+    }
+
+    if (zoom >= lblThreshold || i === selectedIdx || i === hoveredIdx || i === CHARLIE) {
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = "#e6e7eb";
+      ctx.font = `${Math.max(9, 11 / Math.sqrt(zoom))}px ${getComputedStyle(document.body).fontFamily}`;
+      ctx.textAlign = "center";
+      ctx.fillText(DATA.nodes[i], px[i], py[i] - r - 3);
+    }
+  }
+  ctx.globalAlpha = 1.0;
+  ctx.restore();
+
+  requestAnimationFrame(draw);
+}
+
+renderInspector(CHARLIE);
+renderFileList("");
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
